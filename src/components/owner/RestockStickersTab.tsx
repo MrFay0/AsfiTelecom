@@ -125,7 +125,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
 
   // Sticker Studio state
   const [printList, setPrintList] = useState<StickerPrintItem[]>([]);
-  const [layout, setLayout] = useState<StickerGridLayout>('a4_24');
+  const [layout, setLayout] = useState<StickerGridLayout>('a4_40');
   const [showSkuOnSticker, setShowSkuOnSticker] = useState(true);
   const [selectedPreviewIdx, setSelectedPreviewIdx] = useState(0);
   const [pickerProdId, setPickerProdId] = useState('');
@@ -488,7 +488,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
         price: activePreviewItem.price,
         priceCode: activePreviewItem.priceCode,
         showSku: showSkuOnSticker,
-        compact: layout === 'a4_30',
+        layout,
       }),
     [activePreviewItem, showSkuOnSticker, layout]
   );
@@ -1297,17 +1297,17 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
               {/* Sheet Options & Export CTA */}
               <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-4 text-xs">
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                     <button
                       type="button"
-                      onClick={() => setLayout('a4_24')}
+                      onClick={() => setLayout('a4_40')}
                       className={`px-2.5 py-1 font-semibold rounded cursor-pointer ${
-                        layout === 'a4_24'
+                        layout === 'a4_40'
                           ? 'bg-[#0B1F3A] text-white'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      A4 · 24 / page (3×8)
+                      A4 · 40 / page (4×10)
                     </button>
                     <button
                       type="button"
@@ -1319,6 +1319,17 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                       }`}
                     >
                       A4 · 30 / page (3×10)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLayout('a4_24')}
+                      className={`px-2.5 py-1 font-semibold rounded cursor-pointer ${
+                        layout === 'a4_24'
+                          ? 'bg-[#0B1F3A] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      A4 · 24 / page (3×8)
                     </button>
                   </div>
 
@@ -1357,7 +1368,11 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                     <span>{lang === 'bn' ? 'স্টিকার প্রিভিউ' : 'Live Cuttable Sticker Preview'}</span>
                   </h3>
                   <span className="text-[11px] text-slate-500">
-                    {layout === 'a4_24' ? '63 × 34 mm' : '63 × 27 mm'}
+                    {layout === 'a4_40'
+                      ? '48 × 26 mm'
+                      : layout === 'a4_24'
+                      ? '63 × 34 mm'
+                      : '63 × 27 mm'}
                   </span>
                 </div>
 
@@ -1372,8 +1387,8 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   {lang === 'bn'
-                    ? 'প্রতিটি স্টিকারের উপরে পণ্যের নাম, মাঝে স্ক্যানযোগ্য বারকোড ও ৩-অক্ষরের প্রাইস কোড এবং নিচে বিক্রয় মূল্য থাকবে।'
-                    : 'Every sticker displays Product Name at top, scannable Code128 barcode + 3-char cipher in the middle, and Selling Price at bottom with dashed scissor lines.'}
+                    ? 'প্রতিটি স্টিকারের উপরে পণ্যের নাম, মাঝে স্ক্যানযোগ্য বারকোড এবং নিচে ৩-অক্ষরের প্রাইস কোড (+ SKU) থাকবে — কোনো টাকা মূল্য লেখা থাকবে না।'
+                    : 'Every sticker displays Product Name at top, scannable Code128 barcode in the middle, and 3-char cipher (+ optional SKU) at bottom — no price printed on sticker.'}
                 </p>
               </div>
 

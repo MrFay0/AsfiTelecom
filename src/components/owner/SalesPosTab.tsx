@@ -56,6 +56,7 @@ interface PosCartItem {
   priceCode: string;
   qty: number;
   unitPrice: number;
+  priceInput: string;
 }
 
 interface SalesPosTabProps {
@@ -288,6 +289,7 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
             priceCode: prodCode,
             qty: 1,
             unitPrice: prod.price,
+            priceInput: prod.price > 0 ? String(prod.price) : '',
           },
         ];
       });
@@ -504,6 +506,15 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
         lang === 'bn'
           ? 'বারকোড স্ক্যান বা সার্চ করে কার্টে পণ্য যোগ করুন।'
           : 'Scan or select at least one product to complete checkout.'
+      );
+      return;
+    }
+
+    if (numericTotal <= 0) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'বিক্রয়ের জন্য পণ্যের চূড়ান্ত বিক্রয় মূল্য লিখুন।'
+          : 'Please enter a final selling price greater than zero.'
       );
       return;
     }
@@ -1100,9 +1111,9 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                   return (
                     <div
                       key={line.product.id}
-                      className="p-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-slate-50"
+                      className="p-3.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 hover:bg-slate-50"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="w-10 h-10 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden shrink-0">
                           {thumb && (
                             <img
@@ -1118,12 +1129,61 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                           </p>
                           <p className="text-xs font-mono-num text-slate-500">
                             <span className="font-bold text-[#0B1F3A]">{line.priceCode}</span> ·{' '}
-                            {line.sku} · {formatBDT(line.unitPrice)} each
+                            {line.sku}
+                            {line.product.costPrice > 0 && (
+                              <span className="text-slate-400">
+                                {' '}
+                                · {lang === 'bn' ? 'ক্রয়' : 'Cost'}: {formatBDT(line.product.costPrice)}
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex flex-wrap items-center gap-3 shrink-0">
+                        {/* Editable Final Unit Selling Price */}
+                        <div className="flex items-center gap-1.5">
+                          <label
+                            htmlFor={`pos-price-${line.product.id}`}
+                            className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                          >
+                            {lang === 'bn' ? 'বিক্রয় দর ৳' : 'Sell ৳'}
+                          </label>
+                          <input
+                            id={`pos-price-${line.product.id}`}
+                            type="number"
+                            min={0}
+                            max={10000000}
+                            step="any"
+                            value={line.priceInput}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = clampPositiveNumber(Number(raw) || 0);
+                              setPosCart((prev) =>
+                                prev.map((item) =>
+                                  item.product.id === line.product.id
+                                    ? { ...item, priceInput: raw, unitPrice: parsed }
+                                    : item
+                                )
+                              );
+                            }}
+                            onBlur={() => {
+                              setPosCart((prev) =>
+                                prev.map((item) =>
+                                  item.product.id === line.product.id
+                                    ? {
+                                        ...item,
+                                        priceInput: String(item.unitPrice),
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                            placeholder="0"
+                            className="w-24 px-2.5 py-1 text-right text-xs font-mono-num font-bold text-[#0B1F3A] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308]"
+                          />
+                        </div>
+
                         <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden">
                           <button
                             type="button"

@@ -1,6 +1,5 @@
 import JsBarcode from 'jsbarcode';
 import { jsPDF } from 'jspdf';
-import { formatBDT } from '../types';
 import { encodePriceCode } from './barcodeCipher';
 
 export interface StickerPrintItem {
@@ -12,15 +11,16 @@ export interface StickerPrintItem {
   copies: number;
 }
 
-export type StickerGridLayout = 'a4_24' | 'a4_30';
+export type StickerGridLayout = 'a4_24' | 'a4_30' | 'a4_40';
 
 /**
  * Renders a single high-DPI sticker card onto a canvas so Bengali/English names,
- * Taka symbol (৳), Code 128 bars, and 3-char cipher code print crisply in PDF.
- * Layout matches specification strictly:
+ * Code 128 bars, and 3-char cipher code (+ optional SKU) print crisply in PDF.
+ * Selling price in BDT is intentionally omitted from the sticker.
+ * Layout:
  * - Top: Product Name
- * - Middle: Scannable Barcode + 3-Char Cipher Code (+ optional SKU)
- * - Bottom: Selling Price
+ * - Middle: Scannable Code 128 Barcode
+ * - Bottom: 3-Char Cipher Code (+ optional SKU)
  */
 export function renderStickerToDataUrl(params: {
   name: string;
@@ -29,13 +29,16 @@ export function renderStickerToDataUrl(params: {
   priceCode?: string;
   showSku: boolean;
   compact?: boolean;
+  layout?: StickerGridLayout;
 }): string {
-  const { name, sku, price, showSku, compact = false } = params;
+  const { name, sku, price, showSku, compact = false, layout } = params;
+  const resolvedLayout: StickerGridLayout = layout ?? (compact ? 'a4_30' : 'a4_24');
   const priceCode = params.priceCode || encodePriceCode(price);
 
-  // High resolution offscreen canvas (roughly 63mm x 33mm proportion -> 630 x 330 or 630 x 272)
-  const width = 640;
-  const height = compact ? 276 : 336;
+  // Match canvas aspect ratio to physical A4 cell dimensions to avoid barcode stretching
+  const width = resolvedLayout === 'a4_40' ? 560 : 640;
+  const height = resolvedLayout === 'a4_40' ? 310 : resolvedLayout === 'a4_30' ? 266 : 332;
+  const isDense = resolvedLayout === 'a4_40' || resolvedLayout === 'a4_30';
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -56,11 +59,11 @@ export function renderStickerToDataUrl(params: {
   ctx.fillStyle = '#0B1F3A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const titleFontSize = compact ? 24 : 27;
+  const titleFontSize = resolvedLayout === 'a4_40' ? 24 : isDense ? 24 : 27;
   ctx.font = `700 ${titleFontSize}px "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif`;
 
   const cleanName = (name || 'Product').trim();
-  const maxTextWidth = width - 48;
+  const maxTextWidth = width - 40;
   let displayTitle = cleanName;
   if (ctx.measureText(displayTitle).width > maxTextWidth) {
     while (displayTitle.length > 4 && ctx.measureText(`${displayTitle}...`).width > maxTextWidth) {
@@ -68,72 +71,61 @@ export function renderStickerToDataUrl(params: {
     }
     displayTitle = `${displayTitle.trim()}...`;
   }
-  ctx.fillText(displayTitle, width / 2, compact ? 34 : 40);
+  const titleY = resolvedLayout === 'a4_40' ? 36 : isDense ? 32 : 38;
+  ctx.fillText(displayTitle, width / 2, titleY);
 
   // Subtle hairline under title
+  const topRuleY = resolvedLayout === 'a4_40' ? 60 : isDense ? 54 : 64;
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(28, compact ? 58 : 68);
-  ctx.lineTo(width - 28, compact ? 58 : 68);
+  ctx.moveTo(24, topRuleY);
+  ctx.lineTo(width - 24, topRuleY);
   ctx.stroke();
 
-  // 2. MIDDLE: Code 128 Barcode + 3-Char Price Code
+  // 2. MIDDLE: Scannable Code 128 Barcode (taller bars + wide quiet zone for effortless scanning)
   const barcodeCanvas = document.createElement('canvas');
   const barcodeValue = sku || priceCode || 'AT-000001';
+  const rawBarHeight = resolvedLayout === 'a4_40' ? 140 : isDense ? 118 : 156;
   try {
     JsBarcode(barcodeCanvas, barcodeValue, {
       format: 'CODE128',
       displayValue: false,
-      margin: 6,
-      width: 3.2,
-      height: compact ? 84 : 108,
+      margin: 10,
+      width: resolvedLayout === 'a4_40' ? 3 : 3.4,
+      height: rawBarHeight,
       background: '#FFFFFF',
       lineColor: '#000000',
     });
   } catch {
-    // Fallback safe alphanumeric barcode
     JsBarcode(barcodeCanvas, 'AT-000001', {
       format: 'CODE128',
       displayValue: false,
-      margin: 6,
+      margin: 10,
       width: 3,
-      height: compact ? 84 : 108,
+      height: rawBarHeight,
       background: '#FFFFFF',
       lineColor: '#000000',
     });
   }
 
-  const barTargetH = compact ? 92 : 118;
+  const barY = topRuleY + (resolvedLayout === 'a4_40' ? 14 : 12);
+  const codeReserveH = resolvedLayout === 'a4_40' ? 54 : isDense ? 46 : 58;
+  const barTargetH = Math.max(88, height - barY - codeReserveH);
   const barRatio = barcodeCanvas.width / Math.max(1, barcodeCanvas.height);
-  const barTargetW = Math.min(width - 72, Math.round(barTargetH * barRatio));
+  const barTargetW = Math.min(width - 56, Math.round(barTargetH * barRatio));
   const barX = Math.round((width - barTargetW) / 2);
-  const barY = compact ? 66 : 78;
 
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(barcodeCanvas, barX, barY, barTargetW, barTargetH);
   ctx.imageSmoothingEnabled = true;
 
-  // Middle code label directly underneath barcode bars: Cipher (e.g. BC5) + SKU
-  const codeLineY = barY + barTargetH + (compact ? 22 : 26);
+  // 3. BOTTOM: Cipher Code (+ optional SKU) — no BDT price printed
+  const codeLineY = height - (resolvedLayout === 'a4_40' ? 28 : isDense ? 24 : 30);
   ctx.fillStyle = '#0F172A';
-  ctx.font = `700 ${compact ? 23 : 26}px "JetBrains Mono", ui-monospace, monospace`;
-  const middleLabel = showSku ? `${priceCode}  ·  ${barcodeValue}` : priceCode;
-  ctx.fillText(middleLabel, width / 2, codeLineY);
-
-  // Subtle hairline above bottom price
-  const bottomRuleY = height - (compact ? 58 : 68);
-  ctx.strokeStyle = '#E2E8F0';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(28, bottomRuleY);
-  ctx.lineTo(width - 28, bottomRuleY);
-  ctx.stroke();
-
-  // 3. BOTTOM: Selling Price (bold BDT)
-  ctx.fillStyle = '#0B1F3A';
-  ctx.font = `800 ${compact ? 30 : 34}px "JetBrains Mono", "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(formatBDT(price), width / 2, height - (compact ? 30 : 36));
+  ctx.font = `700 ${resolvedLayout === 'a4_40' ? 23 : isDense ? 22 : 25}px "JetBrains Mono", ui-monospace, monospace`;
+  const bottomLabel = showSku ? `${priceCode}  ·  ${barcodeValue}` : priceCode;
+  ctx.fillText(bottomLabel, width / 2, codeLineY);
 
   return canvas.toDataURL('image/png');
 }
@@ -147,7 +139,6 @@ export function generateStickerPdf(params: {
   const { items, layout, showSku, shopName = 'Asfi Telecom' } = params;
 
   const flatStickers: { imgData: string; item: StickerPrintItem }[] = [];
-  const compact = layout === 'a4_30';
 
   for (const item of items) {
     const count = Math.max(0, Math.min(300, Math.round(item.copies || 0)));
@@ -158,7 +149,7 @@ export function generateStickerPdf(params: {
       price: item.price,
       priceCode: item.priceCode,
       showSku,
-      compact,
+      layout,
     });
     for (let i = 0; i < count; i += 1) {
       flatStickers.push({ imgData, item });
@@ -177,15 +168,15 @@ export function generateStickerPdf(params: {
     compress: true,
   });
 
-  const cols = 3;
-  const rows = layout === 'a4_30' ? 10 : 8;
+  const cols = layout === 'a4_40' ? 4 : 3;
+  const rows = layout === 'a4_24' ? 8 : 10;
   const perPage = cols * rows;
 
-  const marginX = 9;
-  const marginTop = 14;
-  const marginBottom = 9;
-  const gapX = 2.5;
-  const gapY = layout === 'a4_30' ? 1.8 : 2.5;
+  const marginX = layout === 'a4_40' ? 7 : 9;
+  const marginTop = layout === 'a4_40' ? 13 : 14;
+  const marginBottom = layout === 'a4_40' ? 7 : 9;
+  const gapX = layout === 'a4_40' ? 2.0 : 2.5;
+  const gapY = layout === 'a4_40' ? 1.6 : layout === 'a4_30' ? 1.8 : 2.5;
 
   const printableW = 210 - marginX * 2;
   const printableH = 297 - marginTop - marginBottom;
@@ -204,7 +195,7 @@ export function generateStickerPdf(params: {
     doc.setFontSize(8.5);
     doc.setTextColor(71, 85, 105);
     doc.text(
-      `${shopName} — Cuttable Barcode Stickers (${rows * cols}/page) · ${dateStamp}`,
+      `${shopName} — Cuttable Barcode Stickers (${perPage}/page, ${cols}×${rows}) · ${dateStamp}`,
       marginX,
       9
     );
@@ -219,7 +210,7 @@ export function generateStickerPdf(params: {
       const y = marginTop + row * (cellH + gapY);
 
       // Draw sticker graphic slightly inset inside scissor guide box
-      const pad = 0.8;
+      const pad = layout === 'a4_40' ? 0.6 : 0.8;
       doc.addImage(entry.imgData, 'PNG', x + pad, y + pad, cellW - pad * 2, cellH - pad * 2);
 
       // Dashed scissor cut guide outline
