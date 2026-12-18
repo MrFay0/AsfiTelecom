@@ -4,8 +4,10 @@ import type {
   OrderStatus,
   PaymentMethod,
   ProductCategory,
+  RechargePackType,
   RepairStatus,
   ServiceCategory,
+  TelecomOperator,
   TransactionType
 } from '../types';
 
@@ -18,6 +20,11 @@ export const SHOP_INFO = {
   phoneRaw: '+8801774518360',
   addressEn: 'Adamjeenagar Koborsthan Road, Kodomtoli Noyapara, Siddhirganj, Narayanganj',
   addressBn: 'আদমজীনগর কবরস্থান রোড, কদমতলী নয়াপাড়া, সিদ্ধিরগঞ্জ, নারায়ণগঞ্জ',
+  plusCode: 'MGC7+FM8, Narayanganj',
+  lat: 23.6711715,
+  lng: 90.5142157,
+  mapsUrl: 'https://maps.app.goo.gl/MiWQFZyRJmkQA4nBA',
+  directionsUrl: 'https://www.google.com/maps/dir/?api=1&destination=23.6711715,90.5142157',
 };
 
 export const CATEGORY_LABELS: Record<ProductCategory, { en: string; bn: string }> = {
@@ -83,6 +90,23 @@ export const EXPENSE_CATEGORIES = [
   { key: 'tools', en: 'Tools & Microscope Lab', bn: 'যন্ত্রপাতি ও টুলস' },
   { key: 'misc', en: 'Staff & Miscellaneous', bn: 'অন্যান্য খরচ' },
 ];
+
+export const OPERATOR_LABELS: Record<TelecomOperator, { en: string; bn: string }> = {
+  gp: { en: 'Grameenphone', bn: 'গ্রামীণফোন' },
+  robi: { en: 'Robi', bn: 'রবি' },
+  banglalink: { en: 'Banglalink', bn: 'বাংলালিংক' },
+  airtel: { en: 'Airtel', bn: 'এয়ারটেল' },
+  teletalk: { en: 'Teletalk', bn: 'টেলিটক' },
+};
+
+export const PACK_TYPE_LABELS: Record<RechargePackType, { en: string; bn: string }> = {
+  flexiload: { en: 'Flexiload', bn: 'ফ্লেক্সিলোড' },
+  minute: { en: 'Minute Pack', bn: 'মিনিট প্যাক' },
+  mb: { en: 'Internet MB Pack', bn: 'এমবি প্যাক' },
+  drive: { en: 'Drive / Combo Offer', bn: 'ড্রাইভ / কম্বো অফার' },
+};
+
+export const WARRANTY_PRESETS = [0, 7, 15, 30, 90] as const;
 
 export const TEXT = {
   en: {
@@ -193,6 +217,26 @@ export const TEXT = {
     allDates: 'All Time',
     thisMonth: 'This Month',
     todayOnly: 'Today',
+    // Phase 2 Additions
+    orderViaWhatsapp: 'Order via WhatsApp',
+    sendViaWhatsapp: 'Send via WhatsApp',
+    shareWhatsappReceipt: 'WhatsApp Receipt',
+    copyText: 'Copy Text',
+    copiedText: 'Copied!',
+    tabFlexiload: 'Flexiload & Offers',
+    tabClosing: 'Cash Closing',
+    tabStaff: 'Staff Access',
+    warrantyLabel: 'Service Warranty',
+    noWarranty: 'No Warranty',
+    warrantyActive: 'Warranty Active',
+    warrantyExpired: 'Warranty Expired',
+    locationSectionTitle: 'Visit Asfi Telecom',
+    locationSectionSubtitle:
+      'Find our mobile servicing workshop and telecom counter in Siddhirganj, Narayanganj.',
+    openInGoogleMaps: 'Open in Google Maps',
+    getDirections: 'Get Directions',
+    shopHoursLabel: 'Open Daily',
+    shopHoursValue: '9:30 AM – 10:00 PM',
   },
   bn: {
     navShop: 'এক্সেসরিজ',
@@ -302,6 +346,26 @@ export const TEXT = {
     allDates: 'সর্বমোট',
     thisMonth: 'এই মাস',
     todayOnly: 'আজকে',
+    // Phase 2 Additions
+    orderViaWhatsapp: 'হোয়াটসঅ্যাপে অর্ডার করুন',
+    sendViaWhatsapp: 'হোয়াটসঅ্যাপে পাঠান',
+    shareWhatsappReceipt: 'হোয়াটসঅ্যাপ রসিদ',
+    copyText: 'কপি করুন',
+    copiedText: 'কপি হয়েছে!',
+    tabFlexiload: 'ফ্লেক্সিলোড ও অফার',
+    tabClosing: 'দৈনিক ক্যাশ ক্লোজিং',
+    tabStaff: 'স্টাফ ও অ্যাক্সেস',
+    warrantyLabel: 'সার্ভিস ওয়ারেন্টি',
+    noWarranty: 'ওয়ারেন্টি নেই',
+    warrantyActive: 'ওয়ারেন্টি সক্রিয়',
+    warrantyExpired: 'ওয়ারেন্টি মেয়াদোত্তীর্ণ',
+    locationSectionTitle: 'দোকানের অবস্থান ও ম্যাপ',
+    locationSectionSubtitle:
+      'আদমজীনগর, সিদ্ধিরগঞ্জ, নারায়ণগঞ্জে সরাসরি আমাদের মোবাইল সার্ভিসিং ও এক্সেসরিজ কাউন্টারে আসুন।',
+    openInGoogleMaps: 'গুগল ম্যাপে দেখুন',
+    getDirections: 'দিকনির্দেশনা (Directions)',
+    shopHoursLabel: 'খোলা থাকে',
+    shopHoursValue: 'প্রতিদিন সকাল ৯:৩০ – রাত ১০:০০',
   },
 } as const;
 

@@ -1,8 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { collection, doc, increment, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Trash2, PlusCircle } from 'lucide-react';
+import { Trash2, PlusCircle, MessageCircle, Copy, Check } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { PAYMENT_METHOD_LABELS, TRANSACTION_TYPE_LABELS, t } from '../../i18n/translations';
+import {
+  buildCustomerWhatsAppUrl,
+  copyTextToClipboard,
+  formatSaleReceiptText,
+} from '../../utils/whatsapp';
 import {
   clampPositiveNumber,
   clampString,
@@ -46,6 +51,19 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [lastSavedReceipt, setLastSavedReceipt] = useState<{
+    phone: string;
+    text: string;
+  } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = async (id: string, text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1800);
+    }
+  };
 
   const firestoreProducts = useMemo(
     () => products.filter((p) => !p.isPreviewOnly),
@@ -187,6 +205,26 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
       }
 
       await batch.commit();
+
+      if (numericPaid > 0) {
+        const previewTx: Transaction = {
+          id: 'last',
+          type: entryType,
+          category: selectedProduct ? selectedProduct.category : entryType,
+          title: clampString(selectedProduct ? `${cleanTitle} ×${qty}` : cleanTitle, 140),
+          amount: numericPaid,
+          paymentMethod: method,
+          customerName: cleanCustomer || (lang === 'bn' ? 'নগদ ক্রেতা' : 'Walk-in Customer'),
+          phone: cleanPhone,
+          dueId: createdDueId,
+          notes: cleanNotes,
+          occurredAt,
+        };
+        setLastSavedReceipt({
+          phone: cleanPhone,
+          text: formatSaleReceiptText(lang, previewTx),
+        });
+      }
 
       setSelectedProductId('');
       setTitle('');
@@ -461,7 +499,37 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
           </p>
         )}
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {lastSavedReceipt ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+              <span className="font-semibold text-emerald-800">
+                {lang === 'bn' ? 'বিক্রয় সেভ হয়েছে:' : 'Sale saved:'}
+              </span>
+              <a
+                href={buildCustomerWhatsAppUrl(lastSavedReceipt.phone, lastSavedReceipt.text)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white font-bold rounded hover:bg-emerald-700"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{copy.shareWhatsappReceipt}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleCopy('last-sale', lastSavedReceipt.text)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-emerald-300 text-emerald-800 font-semibold rounded hover:bg-emerald-100/50 cursor-pointer"
+              >
+                {copiedId === 'last-sale' ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedId === 'last-sale' ? copy.copiedText : copy.copyText}</span>
+              </button>
+            </div>
+          ) : (
+            <span />
+          )}
           <button
             type="submit"
             disabled={saving}
@@ -530,15 +598,41 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                     <td className="py-3 px-4 text-right font-mono-num font-bold text-emerald-700 whitespace-nowrap">
                       +{formatBDT(tx.amount)}
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTransaction(tx.id)}
-                        aria-label="Delete transaction"
-                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <a
+                          href={buildCustomerWhatsAppUrl(
+                            tx.phone,
+                            formatSaleReceiptText(lang, tx)
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={copy.shareWhatsappReceipt}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded cursor-pointer"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(tx.id, formatSaleReceiptText(lang, tx))}
+                          title={copy.copyText}
+                          className="p-1.5 text-slate-400 hover:text-[#0B1F3A] rounded cursor-pointer"
+                        >
+                          {copiedId === tx.id ? (
+                            <Check className="w-4 h-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTransaction(tx.id)}
+                          aria-label="Delete transaction"
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -166,17 +166,18 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleAddToCart = (product: Product) => {
+  const handleAddToCart = (product: Product, qty = 1) => {
+    const addQty = Math.max(1, Math.round(qty));
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
       if (existing) {
         return prev.map((item) =>
           item.product.id === product.id
-            ? { ...item, qty: Math.min(item.qty + 1, Math.max(1, product.stock)) }
+            ? { ...item, qty: Math.min(item.qty + addQty, Math.max(1, product.stock)) }
             : item
         );
       }
-      return [...prev, { product, qty: 1 }];
+      return [...prev, { product, qty: Math.min(addQty, Math.max(1, product.stock)) }];
     });
   };
 

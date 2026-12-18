@@ -1,8 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { addDoc, collection, deleteDoc, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Search, Trash2, CheckCircle2, Banknote } from 'lucide-react';
+import { Search, Trash2, CheckCircle2, Banknote, MessageCircle, Copy, Check } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { DUE_STATUS_LABELS, PAYMENT_METHOD_LABELS, t } from '../../i18n/translations';
+import {
+  buildCustomerWhatsAppUrl,
+  copyTextToClipboard,
+  formatDueReceiptText,
+} from '../../utils/whatsapp';
 import {
   clampPositiveNumber,
   clampString,
@@ -40,6 +45,19 @@ export const DuesTab: React.FC<DuesTabProps> = ({ lang, dues, onChanged }) => {
   const [collectMethod, setCollectMethod] = useState<'cash' | 'bkash' | 'nagad'>('cash');
   const [collecting, setCollecting] = useState(false);
   const [collectError, setCollectError] = useState('');
+  const [lastCollectedReceipt, setLastCollectedReceipt] = useState<{
+    phone: string;
+    text: string;
+  } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = async (id: string, text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1800);
+    }
+  };
 
   const filteredDues = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -159,6 +177,16 @@ export const DuesTab: React.FC<DuesTabProps> = ({ lang, dues, onChanged }) => {
       });
 
       await batch.commit();
+      const updatedSnapshot: CustomerDue = {
+        ...collectingDue,
+        paidAmount: newPaid,
+        dueAmount: newDue,
+        status: newStatus,
+      };
+      setLastCollectedReceipt({
+        phone: collectingDue.phone,
+        text: formatDueReceiptText(lang, updatedSnapshot, pay),
+      });
       setCollectingDue(null);
       setCollectAmount('');
       onChanged();
@@ -261,6 +289,45 @@ export const DuesTab: React.FC<DuesTabProps> = ({ lang, dues, onChanged }) => {
         </div>
       </form>
 
+      {lastCollectedReceipt && (
+        <div className="animate-modal-in bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              {lang === 'bn'
+                ? 'বাকি টাকা জমা হয়েছে। ক্রেতাকে হোয়াটসঅ্যাপ রসিদ পাঠান:'
+                : 'Due payment collected. Share receipt with customer:'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={buildCustomerWhatsAppUrl(
+                lastCollectedReceipt.phone,
+                lastCollectedReceipt.text
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{copy.shareWhatsappReceipt}</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => void handleCopy('last-due', lastCollectedReceipt.text)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold rounded-lg hover:bg-emerald-100/50 cursor-pointer"
+            >
+              {copiedId === 'last-due' ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedId === 'last-due' ? copy.copiedText : copy.copyText}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Due Ledger Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -350,7 +417,7 @@ export const DuesTab: React.FC<DuesTabProps> = ({ lang, dues, onChanged }) => {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
+                      <div className="inline-flex items-center gap-1.5">
                         {due.dueAmount > 0 && (
                           <button
                             type="button"
@@ -365,6 +432,30 @@ export const DuesTab: React.FC<DuesTabProps> = ({ lang, dues, onChanged }) => {
                             <span>{copy.collectDueBtn}</span>
                           </button>
                         )}
+                        <a
+                          href={buildCustomerWhatsAppUrl(
+                            due.phone,
+                            formatDueReceiptText(lang, due)
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={copy.shareWhatsappReceipt}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded cursor-pointer"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(due.id, formatDueReceiptText(lang, due))}
+                          title={copy.copyText}
+                          className="p-1.5 text-slate-400 hover:text-[#0B1F3A] rounded cursor-pointer"
+                        >
+                          {copiedId === due.id ? (
+                            <Check className="w-4 h-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => void handleDeleteDue(due.id)}

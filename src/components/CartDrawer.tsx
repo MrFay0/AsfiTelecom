@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { X, Plus, Minus, Trash2, CheckCircle2, ShoppingBag } from 'lucide-react';
+import { X, Plus, Minus, Trash2, CheckCircle2, ShoppingBag, MessageCircle, Copy, Check } from 'lucide-react';
 import { db, handleFirestoreError, OperationType, signInWithGoogle } from '../firebase';
 import { t } from '../i18n/translations';
 import { resolveProductImage } from '../data/catalogAssets';
+import {
+  buildShopWhatsAppUrl,
+  copyTextToClipboard,
+  formatWhatsAppCartOrder,
+} from '../utils/whatsapp';
 import {
   clampPositiveNumber,
   clampString,
@@ -47,11 +52,32 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedCode, setConfirmedCode] = useState('');
+  const [confirmedMessage, setConfirmedMessage] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   if (!open) return null;
 
   const subtotal = cart.reduce((sum, entry) => sum + entry.product.price * entry.qty, 0);
   const totalCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
+
+  const draftWhatsAppText = formatWhatsAppCartOrder({
+    lang,
+    cart,
+    subtotal,
+    customerName: clampString(customerName || user?.displayName || '', 100),
+    phone: clampString(phone, 20),
+    deliveryType,
+    address: clampString(address, 250),
+    notes: clampString(notes, 300),
+  });
+
+  const handleCopyText = async (key: string, text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800);
+    }
+  };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,6 +158,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      const receiptText = formatWhatsAppCartOrder({
+        lang,
+        orderCode,
+        cart,
+        subtotal,
+        customerName: cleanName,
+        phone: cleanPhone,
+        deliveryType,
+        address: cleanAddress,
+        notes: clampString(notes, 300),
+      });
+      setConfirmedMessage(receiptText);
       setConfirmedCode(orderCode);
       onClearCart();
       onOrderCreated();
@@ -149,7 +187,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       aria-modal="true"
       aria-label={copy.cartTitle}
     >
-      <div className="w-full max-w-md bg-white h-full flex flex-col border-l border-slate-200 shadow-2xl">
+      <div className="animate-drawer-in w-full max-w-md bg-white h-full flex flex-col border-l border-slate-200 shadow-2xl">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-[#0B1F3A] text-white">
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-[#EAB308]" />
@@ -185,10 +223,34 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="p-3 bg-white border border-emerald-200 rounded-lg font-mono-num text-base font-semibold text-[#0B1F3A]">
                 {confirmedCode}
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <a
+                  href={buildShopWhatsAppUrl(confirmedMessage)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>{copy.sendViaWhatsapp}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText('confirmed', confirmedMessage)}
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold rounded-lg hover:bg-emerald-100/50 transition-colors cursor-pointer"
+                >
+                  {copiedKey === 'confirmed' ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                  <span>{copiedKey === 'confirmed' ? copy.copiedText : copy.copyText}</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setConfirmedCode('');
+                  setConfirmedMessage('');
                   onClose();
                 }}
                 className="w-full py-2.5 px-4 bg-[#0B1F3A] text-white text-sm font-semibold rounded-lg hover:bg-[#132B4D] transition-colors cursor-pointer"
@@ -393,6 +455,37 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       : 'Submitting...'
                     : `${copy.placeOrder} · ${formatBDT(subtotal)}`}
                 </button>
+
+                <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <p className="text-[11px] text-slate-500 text-center">
+                    {lang === 'bn'
+                      ? 'লগইন ছাড়াই সরাসরি অর্ডার করতে চাইলে:'
+                      : 'Prefer ordering directly without signing in?'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <a
+                      href={buildShopWhatsAppUrl(draftWhatsAppText)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>{copy.orderViaWhatsapp}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('draft', draftWhatsAppText)}
+                      className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      {copiedKey === 'draft' ? (
+                        <Check className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                      <span>{copiedKey === 'draft' ? copy.copiedText : copy.copyText}</span>
+                    </button>
+                  </div>
+                </div>
               </form>
             </>
           )}

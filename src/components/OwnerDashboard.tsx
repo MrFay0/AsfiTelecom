@@ -22,6 +22,12 @@ import {
   LogIn,
   LogOut,
   Database,
+  Download,
+  AlertTriangle,
+  ArrowRight,
+  Smartphone,
+  Calculator,
+  UserCheck,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_OWNER_EMAIL,
@@ -37,19 +43,25 @@ import {
   formatBDT,
   todayIsoDate,
   type AppView,
+  type CashClosing,
   type CustomerDue,
   type Language,
   type Order,
   type OwnerTab,
   type Product,
+  type Recharge,
   type RepairService,
   type RepairTicket,
+  type StaffInvite,
   type Transaction,
 } from '../types';
 import { SalesPosTab } from './owner/SalesPosTab';
 import { DuesTab } from './owner/DuesTab';
 import { ExpensesTab } from './owner/ExpensesTab';
 import { CatalogOrdersTab } from './owner/CatalogOrdersTab';
+import { FlexiloadTab } from './owner/FlexiloadTab';
+import { CashClosingTab } from './owner/CashClosingTab';
+import { StaffAccessTab } from './owner/StaffAccessTab';
 
 interface OwnerDashboardProps {
   lang: Language;
@@ -81,11 +93,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [dues, setDues] = useState<CustomerDue[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [repairs, setRepairs] = useState<RepairTicket[]>([]);
+  const [recharges, setRecharges] = useState<Recharge[]>([]);
+  const [cashClosings, setCashClosings] = useState<CashClosing[]>([]);
+  const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [dateRange, setDateRange] = useState<'today' | 'month' | 'all'>('all');
   const [seeding, setSeeding] = useState(false);
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
 
-  // Verify admin access
+  const isBootstrappedOwner = Boolean(
+    user?.emailVerified && user?.email === BOOTSTRAPPED_OWNER_EMAIL
+  );
+
   useEffect(() => {
     let active = true;
     const verifyRole = async () => {
@@ -107,9 +126,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       }
 
       try {
-        const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+        const lowerEmail = (user.email || '').trim().toLowerCase();
+        const [adminSnap, staffSnap] = await Promise.all([
+          getDoc(doc(db, 'admins', user.uid)),
+          lowerEmail ? getDoc(doc(db, 'staffInvites', lowerEmail)) : Promise.resolve(null),
+        ]);
+        const isInvitedActive = Boolean(
+          staffSnap && staffSnap.exists() && staffSnap.data()?.active === true
+        );
         if (active) {
-          setIsAdmin(adminSnap.exists());
+          setIsAdmin(adminSnap.exists() || isInvitedActive);
           setCheckingAdmin(false);
         }
       } catch {
@@ -129,11 +155,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     if (!authReady || !user || !isAdmin) return;
     setLoadingData(true);
     try {
-      const [txSnap, dueSnap, ordSnap, repSnap] = await Promise.all([
+      const [txSnap, dueSnap, ordSnap, repSnap, recSnap, closeSnap, staffSnap] = await Promise.all([
         getDocs(query(collection(db, 'transactions'), orderBy('createdAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'dues'), orderBy('updatedAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(100))),
+        getDocs(query(collection(db, 'recharges'), orderBy('createdAt', 'desc'), limit(150))),
+        getDocs(query(collection(db, 'cashClosings'), orderBy('createdAt', 'desc'), limit(60))),
+        isBootstrappedOwner
+          ? getDocs(query(collection(db, 'staffInvites'), orderBy('createdAt', 'desc'), limit(50)))
+          : Promise.resolve(null),
       ]);
 
       setTransactions(
@@ -144,12 +175,25 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       setRepairs(
         repSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RepairTicket, 'id'>) }))
       );
+      setRecharges(
+        recSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Recharge, 'id'>) }))
+      );
+      setCashClosings(
+        closeSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashClosing, 'id'>) }))
+      );
+      if (staffSnap) {
+        setStaffInvites(
+          staffSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StaffInvite, 'id'>) }))
+        );
+      } else {
+        setStaffInvites([]);
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'owner_collections');
     } finally {
       setLoadingData(false);
     }
-  }, [authReady, user, isAdmin]);
+  }, [authReady, user, isAdmin, isBootstrappedOwner]);
 
   useEffect(() => {
     if (isAdmin) {
@@ -172,9 +216,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   };
 
   const hasEmptyCatalog = useMemo(
-    () =>
-      products.every((p) => p.isPreviewOnly) ||
-      services.every((s) => s.isPreviewOnly),
+    () => products.every((p) => p.isPreviewOnly) || services.every((s) => s.isPreviewOnly),
     [products, services]
   );
 
@@ -262,6 +304,74 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     };
   }, [transactions, scopedTransactions, dues, todayStr]);
 
+  // Last 7 days cashflow chart data
+  const sevenDaySeries = useMemo(() => {
+    const days: { date: string; label: string; income: number; expense: number }[] = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - i);
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      const iso = `${y}-${m}-${d}`;
+      const income = transactions
+        .filter((tx) => tx.occurredAt === iso && tx.type !== 'expense')
+        .reduce((sum, tx) => sum + tx.amount, 0);
+      const expense = transactions
+        .filter((tx) => tx.occurredAt === iso && tx.type === 'expense')
+        .reduce((sum, tx) => sum + tx.amount, 0);
+      days.push({
+        date: iso,
+        label: `${m}/${d}`,
+        income,
+        expense,
+      });
+    }
+    const maxVal = Math.max(100, ...days.map((d) => Math.max(d.income, d.expense)));
+    return { days, maxVal };
+  }, [transactions]);
+
+  const lowStockCount = useMemo(
+    () => products.filter((p) => !p.isPreviewOnly && p.stock <= 5).length,
+    [products]
+  );
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'pending' || o.status === 'confirmed').length,
+    [orders]
+  );
+  const activeRepairsCount = useMemo(
+    () => repairs.filter((r) => r.status !== 'completed' && r.status !== 'cancelled').length,
+    [repairs]
+  );
+
+  const handleExportCsv = () => {
+    const header = ['Date', 'Type', 'Category', 'Title', 'Customer', 'Phone', 'PaymentMethod', 'Amount'];
+    const escapeCell = (val: string | number) => {
+      const s = String(val ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const rows = scopedTransactions.map((tx) => [
+      tx.occurredAt,
+      tx.type,
+      tx.category,
+      tx.title,
+      tx.customerName,
+      tx.phone,
+      tx.paymentMethod,
+      tx.type === 'expense' ? -tx.amount : tx.amount,
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `asfitelecom-ledger-${dateRange}-${todayStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   if (!authReady || checkingAdmin) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center p-6">
@@ -275,7 +385,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   if (!user || !isAdmin) {
     return (
       <div className="min-h-[75vh] bg-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 space-y-5 text-center">
+        <div className="animate-modal-in max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 space-y-5 text-center shadow-sm">
           <div className="w-12 h-12 rounded-xl bg-[#0B1F3A] text-[#EAB308] flex items-center justify-center mx-auto">
             <ShieldCheck className="w-6 h-6" />
           </div>
@@ -284,26 +394,28 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <p className="text-sm text-slate-600 leading-relaxed">
               {user && !isAdmin ? copy.ownerUnauthorized : copy.ownerGateDesc}
             </p>
-            {user && (
-              <p className="text-xs font-mono-num text-slate-500 pt-1">
-                {user.email}
-              </p>
-            )}
+            {user && <p className="text-xs font-mono-num text-slate-500 pt-1">{user.email}</p>}
           </div>
 
           <div className="flex flex-col gap-3">
             <button
               type="button"
               onClick={() => void signInWithGoogle()}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#EAB308] text-[#0B1F3A] text-sm font-bold rounded-lg hover:bg-[#CA8A04] transition-colors cursor-pointer"
+              className="btn-tactile w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#EAB308] text-[#0B1F3A] text-sm font-bold rounded-lg hover:bg-[#CA8A04] cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              <span>{user ? (lang === 'bn' ? 'অন্য অ্যাকাউন্টে লগইন' : 'Switch Google Account') : copy.signIn}</span>
+              <span>
+                {user
+                  ? lang === 'bn'
+                    ? 'অন্য অ্যাকাউন্টে লগইন'
+                    : 'Switch Google Account'
+                  : copy.signIn}
+              </span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateView('storefront')}
-              className="w-full py-2.5 px-4 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+              className="btn-tactile w-full py-2.5 px-4 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 cursor-pointer"
             >
               {copy.backToShop}
             </button>
@@ -318,8 +430,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     { id: 'sales', label: copy.tabSales, icon: <ShoppingCart className="w-4 h-4" /> },
     { id: 'dues', label: copy.tabDues, icon: <Users className="w-4 h-4" /> },
     { id: 'expenses', label: copy.tabExpenses, icon: <Receipt className="w-4 h-4" /> },
+    { id: 'flexiload', label: copy.tabFlexiload, icon: <Smartphone className="w-4 h-4" /> },
+    { id: 'closing', label: copy.tabClosing, icon: <Calculator className="w-4 h-4" /> },
     { id: 'catalog', label: copy.tabCatalog, icon: <Package className="w-4 h-4" /> },
+    ...(isBootstrappedOwner
+      ? [{ id: 'staff' as OwnerTab, label: copy.tabStaff, icon: <UserCheck className="w-4 h-4" /> }]
+      : []),
   ];
+
+  const activeHoverDay = sevenDaySeries.days.find((d) => d.date === hoveredDay) || sevenDaySeries.days[6];
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-[#F8FAFC] flex flex-col lg:flex-row">
@@ -339,9 +458,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`btn-tactile flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === item.id
-                    ? 'bg-[#EAB308] text-[#0B1F3A] font-bold'
+                    ? 'bg-[#EAB308] text-[#0B1F3A] font-bold shadow-sm'
                     : 'text-slate-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
@@ -357,8 +476,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <button
               type="button"
               onClick={() => onToggleLang('bn')}
-              className={`flex-1 py-1 text-xs font-semibold rounded cursor-pointer ${
-                lang === 'bn' ? 'bg-[#EAB308] text-[#0B1F3A]' : 'text-slate-300'
+              className={`flex-1 py-1 text-xs font-semibold rounded cursor-pointer transition-colors ${
+                lang === 'bn' ? 'bg-[#EAB308] text-[#0B1F3A]' : 'text-slate-300 hover:text-white'
               }`}
             >
               বাংলা
@@ -366,8 +485,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <button
               type="button"
               onClick={() => onToggleLang('en')}
-              className={`flex-1 py-1 text-xs font-semibold rounded cursor-pointer ${
-                lang === 'en' ? 'bg-[#EAB308] text-[#0B1F3A]' : 'text-slate-300'
+              className={`flex-1 py-1 text-xs font-semibold rounded cursor-pointer transition-colors ${
+                lang === 'en' ? 'bg-[#EAB308] text-[#0B1F3A]' : 'text-slate-300 hover:text-white'
               }`}
             >
               EN
@@ -377,7 +496,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           <button
             type="button"
             onClick={() => void logoutUser()}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-slate-200 border border-white/15 rounded-lg hover:bg-white/10 cursor-pointer"
+            className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-slate-200 border border-white/15 rounded-lg hover:bg-white/10 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{copy.signOut}</span>
@@ -388,29 +507,41 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       {/* Main Content */}
       <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full space-y-6">
         {activeTab === 'overview' && (
-          <div className="space-y-6">
+          <div className="animate-enter space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="text-xl font-bold text-[#0B1F3A]">{copy.tabOverview}</h2>
 
-              <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
-                {([
-                  { id: 'today', label: copy.todayOnly },
-                  { id: 'month', label: copy.thisMonth },
-                  { id: 'all', label: copy.allDates },
-                ] as const).map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setDateRange(r.id)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                      dateRange === r.id
-                        ? 'bg-[#0B1F3A] text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+                  {([
+                    { id: 'today', label: copy.todayOnly },
+                    { id: 'month', label: copy.thisMonth },
+                    { id: 'all', label: copy.allDates },
+                  ] as const).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setDateRange(r.id)}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        dateRange === r.id
+                          ? 'bg-[#0B1F3A] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  disabled={scopedTransactions.length === 0}
+                  className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'CSV ডাউনলোড' : 'Export CSV'}</span>
+                </button>
               </div>
             </div>
 
@@ -424,7 +555,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   type="button"
                   disabled={seeding}
                   onClick={() => void handleSeedStarterCatalog()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="btn-tactile inline-flex items-center gap-2 px-4 py-2.5 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Database className="w-4 h-4" />
                   <span>{seeding ? '...' : copy.seedStarterCatalog}</span>
@@ -434,25 +565,25 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
             {/* 5 KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
+              <div className="card-interactive bg-white border border-slate-200 rounded-xl p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500">{copy.kpiTodaySales}</p>
                 <p className="text-2xl font-bold font-mono-num text-[#0B1F3A]">
                   {formatBDT(metrics.todaySales)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
+              <div className="card-interactive bg-white border border-slate-200 rounded-xl p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500">{copy.kpiTotalIncome}</p>
                 <p className="text-2xl font-bold font-mono-num text-emerald-700">
                   {formatBDT(metrics.totalIncome)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
+              <div className="card-interactive bg-white border border-slate-200 rounded-xl p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500">{copy.kpiTotalExpenses}</p>
                 <p className="text-2xl font-bold font-mono-num text-red-600">
                   {formatBDT(metrics.totalExpenses)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
+              <div className="card-interactive bg-white border border-slate-200 rounded-xl p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500">{copy.kpiNetProfit}</p>
                 <p
                   className={`text-2xl font-bold font-mono-num ${
@@ -462,11 +593,126 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   {formatBDT(metrics.netProfit)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
+              <div className="card-interactive bg-white border border-slate-200 rounded-xl p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500">{copy.kpiTotalDue}</p>
                 <p className="text-2xl font-bold font-mono-num text-amber-700">
                   {formatBDT(metrics.totalDue)}
                 </p>
+              </div>
+            </div>
+
+            {/* 7-Day Cashflow Chart + Operational Queue Summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0B1F3A]">
+                      {lang === 'bn' ? 'গত ৭ দিনের আয় ও খরচ' : '7-Day Income vs. Expense'}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-mono-num">
+                      {activeHoverDay.date} ·{' '}
+                      <span className="text-emerald-700 font-semibold">
+                        +{formatBDT(activeHoverDay.income)}
+                      </span>{' '}
+                      /{' '}
+                      <span className="text-red-600 font-semibold">
+                        -{formatBDT(activeHoverDay.expense)}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 text-xs text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#0B1F3A]" />
+                      {lang === 'bn' ? 'আয়' : 'Income'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-red-500" />
+                      {lang === 'bn' ? 'খরচ' : 'Expense'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="h-44 flex items-end justify-between gap-2 pt-4 border-t border-slate-100">
+                  {sevenDaySeries.days.map((day) => {
+                    const incPct = Math.max(4, Math.round((day.income / sevenDaySeries.maxVal) * 100));
+                    const expPct = Math.max(4, Math.round((day.expense / sevenDaySeries.maxVal) * 100));
+                    const isFocused = activeHoverDay.date === day.date;
+                    return (
+                      <div
+                        key={day.date}
+                        onMouseEnter={() => setHoveredDay(day.date)}
+                        className={`flex-1 h-full flex flex-col justify-end items-center gap-2 rounded-lg p-1.5 transition-colors cursor-pointer ${
+                          isFocused ? 'bg-slate-100/80' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="w-full flex-1 flex items-end justify-center gap-1.5">
+                          <div
+                            style={{ height: `${day.income > 0 ? incPct : 3}%` }}
+                            className="w-3 sm:w-4 bg-[#0B1F3A] rounded-t transition-all duration-300"
+                            title={`${day.date} Income: ${formatBDT(day.income)}`}
+                          />
+                          <div
+                            style={{ height: `${day.expense > 0 ? expPct : 3}%` }}
+                            className="w-3 sm:w-4 bg-red-500 rounded-t transition-all duration-300"
+                            title={`${day.date} Expense: ${formatBDT(day.expense)}`}
+                          />
+                        </div>
+                        <span className="text-[11px] font-mono-num text-slate-500">
+                          {day.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-[#0B1F3A]">
+                    {lang === 'bn' ? 'দোকান কাজের অবস্থা' : 'Active Shop Queue'}
+                  </h3>
+
+                  <div className="divide-y divide-slate-100 text-sm">
+                    <div className="py-2.5 flex items-center justify-between">
+                      <span className="text-slate-600">
+                        {lang === 'bn' ? 'অপেক্ষমান অর্ডার' : 'Open Online Orders'}
+                      </span>
+                      <span className="font-mono-num font-bold text-[#0B1F3A]">
+                        {pendingOrdersCount}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between">
+                      <span className="text-slate-600">
+                        {lang === 'bn' ? 'চলমান সার্ভিসিং' : 'Active Repair Jobs'}
+                      </span>
+                      <span className="font-mono-num font-bold text-[#0B1F3A]">
+                        {activeRepairsCount}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-slate-600">
+                        {lowStockCount > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
+                        {lang === 'bn' ? 'কম স্টক পণ্য (≤৫)' : 'Low Stock Items (≤5)'}
+                      </span>
+                      <span
+                        className={`font-mono-num font-bold ${
+                          lowStockCount > 0 ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {lowStockCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('catalog')}
+                  className="btn-tactile w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] cursor-pointer"
+                >
+                  <span>{copy.tabCatalog}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
 
@@ -513,7 +759,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('sales')}
-                    className="px-4 py-2 bg-[#0B1F3A] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                    className="btn-tactile px-4 py-2 bg-[#0B1F3A] text-white text-xs font-semibold rounded-lg cursor-pointer"
                   >
                     {copy.recordSaleTitle}
                   </button>
@@ -534,7 +780,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       {scopedTransactions.slice(0, 25).map((tx) => {
                         const isExp = tx.type === 'expense';
                         return (
-                          <tr key={tx.id} className="hover:bg-slate-50">
+                          <tr key={tx.id} className="hover:bg-slate-50 transition-colors">
                             <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
                               {tx.occurredAt}
                             </td>
@@ -569,37 +815,74 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         )}
 
         {activeTab === 'sales' && (
-          <SalesPosTab
-            lang={lang}
-            products={products}
-            transactions={transactions}
-            onChanged={handleRefreshAll}
-            onDeleteTransaction={(txId) => void handleDeleteTransaction(txId)}
-          />
+          <div className="animate-enter">
+            <SalesPosTab
+              lang={lang}
+              products={products}
+              transactions={transactions}
+              onChanged={handleRefreshAll}
+              onDeleteTransaction={(txId) => void handleDeleteTransaction(txId)}
+            />
+          </div>
         )}
 
         {activeTab === 'dues' && (
-          <DuesTab lang={lang} dues={dues} onChanged={handleRefreshAll} />
+          <div className="animate-enter">
+            <DuesTab lang={lang} dues={dues} onChanged={handleRefreshAll} />
+          </div>
         )}
 
         {activeTab === 'expenses' && (
-          <ExpensesTab
-            lang={lang}
-            transactions={transactions}
-            onChanged={handleRefreshAll}
-            onDeleteTransaction={(txId) => void handleDeleteTransaction(txId)}
-          />
+          <div className="animate-enter">
+            <ExpensesTab
+              lang={lang}
+              transactions={transactions}
+              onChanged={handleRefreshAll}
+              onDeleteTransaction={(txId) => void handleDeleteTransaction(txId)}
+            />
+          </div>
+        )}
+
+        {activeTab === 'flexiload' && (
+          <div className="animate-enter">
+            <FlexiloadTab lang={lang} recharges={recharges} onChanged={handleRefreshAll} />
+          </div>
+        )}
+
+        {activeTab === 'closing' && (
+          <div className="animate-enter">
+            <CashClosingTab
+              lang={lang}
+              userEmail={user.email || ''}
+              isBootstrappedOwner={isBootstrappedOwner}
+              transactions={transactions}
+              cashClosings={cashClosings}
+              onChanged={handleRefreshAll}
+            />
+          </div>
         )}
 
         {activeTab === 'catalog' && (
-          <CatalogOrdersTab
-            lang={lang}
-            products={products}
-            services={services}
-            orders={orders}
-            repairs={repairs}
-            onChanged={handleRefreshAll}
-          />
+          <div className="animate-enter">
+            <CatalogOrdersTab
+              lang={lang}
+              products={products}
+              services={services}
+              orders={orders}
+              repairs={repairs}
+              onChanged={handleRefreshAll}
+            />
+          </div>
+        )}
+
+        {activeTab === 'staff' && isBootstrappedOwner && (
+          <div className="animate-enter">
+            <StaffAccessTab
+              lang={lang}
+              staffInvites={staffInvites}
+              onChanged={handleRefreshAll}
+            />
+          </div>
         )}
       </main>
     </div>

@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -31,10 +35,17 @@ service cloud.firestore {
       return isVerified() && request.auth.token.email == 'mrfay.fahim@gmail.com';
     }
 
+    function isStaffInvited() {
+      return isVerified()
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.active == true;
+    }
+
     function isAdmin() {
-      return isBootstrappedOwner() || (
-        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isBootstrappedOwner()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || isStaffInvited();
     }
 
     // --- Validation Blueprints ---
@@ -121,12 +132,12 @@ service cloud.firestore {
       return data.keys().hasAll([
           'ticketCode', 'customerUid', 'customerName', 'phone', 'deviceModel',
           'issueCategory', 'issueNotes', 'preferredDate', 'estimatedCost',
-          'finalCost', 'status', 'createdAt', 'updatedAt'
+          'finalCost', 'warrantyDays', 'warrantyExpiresAt', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ticketCode', 'customerUid', 'customerName', 'phone', 'deviceModel',
           'issueCategory', 'issueNotes', 'preferredDate', 'estimatedCost',
-          'finalCost', 'status', 'createdAt', 'updatedAt'
+          'finalCost', 'warrantyDays', 'warrantyExpiresAt', 'status', 'createdAt', 'updatedAt'
         ])
         && data.ticketCode is string && data.ticketCode.size() <= 32 && data.ticketCode.matches('^REP-[A-Z0-9]{4,12}$')
         && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 && data.customerUid.matches('^[a-zA-Z0-9_\\-]+$')
@@ -138,6 +149,8 @@ service cloud.firestore {
         && data.preferredDate is string && data.preferredDate.size() <= 20 && data.preferredDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000
         && data.finalCost is number && data.finalCost >= 0 && data.finalCost <= 10000000
+        && data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 365
+        && data.warrantyExpiresAt is string && data.warrantyExpiresAt.size() <= 20 && data.warrantyExpiresAt.matches('^(|\\d{4}-\\d{2}-\\d{2})$')
         && data.status in ['pending', 'diagnosing', 'in_progress', 'ready', 'completed', 'cancelled']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -181,6 +194,63 @@ service cloud.firestore {
         && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount
         && data.dueAmount is number && data.dueAmount >= 0 && data.dueAmount <= data.totalAmount
         && data.status in ['unpaid', 'partial', 'settled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecharge(data) {
+      return data.keys().hasAll([
+          'operator', 'packType', 'phone', 'customerName', 'amount',
+          'commission', 'paymentStatus', 'notes', 'occurredAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'operator', 'packType', 'phone', 'customerName', 'amount',
+          'commission', 'paymentStatus', 'notes', 'occurredAt', 'createdAt'
+        ])
+        && data.operator in ['gp', 'robi', 'banglalink', 'airtel', 'teletalk']
+        && data.packType in ['flexiload', 'minute', 'mb', 'drive']
+        && data.phone is string && data.phone.size() <= 20 && data.phone.matches('^[0-9+\\-\\s]{6,20}$')
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.commission is number && data.commission >= 0 && data.commission <= 100000
+        && data.paymentStatus in ['paid', 'due']
+        && data.notes is string && data.notes.size() <= 250
+        && data.occurredAt is string && data.occurredAt.size() <= 20 && data.occurredAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCashClosing(data) {
+      return data.keys().hasAll([
+          'closingDate', 'openingCash', 'cashInflows', 'cashExpenses',
+          'expectedCash', 'countedCash', 'variance', 'bkashTotal',
+          'nagadTotal', 'notes', 'closedByEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'closingDate', 'openingCash', 'cashInflows', 'cashExpenses',
+          'expectedCash', 'countedCash', 'variance', 'bkashTotal',
+          'nagadTotal', 'notes', 'closedByEmail', 'createdAt'
+        ])
+        && data.closingDate is string && data.closingDate.size() <= 20 && data.closingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.openingCash is number && data.openingCash >= 0 && data.openingCash <= 10000000
+        && data.cashInflows is number && data.cashInflows >= 0 && data.cashInflows <= 10000000
+        && data.cashExpenses is number && data.cashExpenses >= 0 && data.cashExpenses <= 10000000
+        && data.expectedCash is number && data.expectedCash >= -10000000 && data.expectedCash <= 10000000
+        && data.countedCash is number && data.countedCash >= 0 && data.countedCash <= 10000000
+        && data.variance is number && data.variance >= -10000000 && data.variance <= 10000000
+        && data.bkashTotal is number && data.bkashTotal >= 0 && data.bkashTotal <= 10000000
+        && data.nagadTotal is number && data.nagadTotal >= 0 && data.nagadTotal <= 10000000
+        && data.notes is string && data.notes.size() <= 300
+        && data.closedByEmail is string && data.closedByEmail.size() >= 3 && data.closedByEmail.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['staff', 'admin']
+        && data.active is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -271,7 +341,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(orderId);
     }
 
-    // Repair Tickets (PII protected)
+    // Repair Tickets with Warranty Tracking (PII protected)
     match /repairs/{repairId} {
       allow get: if isValidId(repairId) && (
         isAdmin() || (isVerified() && existing().customerUid == request.auth.uid)
@@ -285,6 +355,8 @@ service cloud.firestore {
         && incoming().customerUid == request.auth.uid
         && incoming().status == 'pending'
         && incoming().finalCost == 0
+        && incoming().warrantyDays == 0
+        && incoming().warrantyExpiresAt == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
@@ -295,7 +367,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'estimatedCost', 'finalCost', 'issueNotes', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'estimatedCost', 'finalCost', 'issueNotes',
+            'warrantyDays', 'warrantyExpiresAt', 'updatedAt'
+          ])) ||
           (
             existing().customerUid == request.auth.uid
             && existing().status == 'pending'
@@ -306,7 +381,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(repairId);
     }
 
-    // Owner-Only Financial Ledger (Sales, Income, Expenses)
+    // Staff/Owner-Only Financial Ledger (Sales, Income, Expenses)
     match /transactions/{transactionId} {
       allow get: if isAdmin() && isValidId(transactionId);
       allow list: if isAdmin();
@@ -325,7 +400,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(transactionId);
     }
 
-    // Owner-Only Customer Dues (Baki)
+    // Staff/Owner-Only Customer Dues (Baki)
     match /dues/{dueId} {
       allow get: if isAdmin() && isValidId(dueId);
       allow list: if isAdmin();
@@ -346,7 +421,59 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(dueId);
     }
 
-    // Owner/Admin Registry
+    // Staff/Owner-Only Flexiload & Operator Offer Ledger
+    match /recharges/{rechargeId} {
+      allow get: if isAdmin() && isValidId(rechargeId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(rechargeId)
+        && isValidRecharge(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(rechargeId)
+        && isValidRecharge(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'notes', 'commission'
+        ]);
+      allow delete: if isAdmin() && isValidId(rechargeId);
+    }
+
+    // Staff/Owner-Only Daily Cash Closing Audits
+    match /cashClosings/{closingId} {
+      allow get: if isAdmin() && isValidId(closingId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(closingId)
+        && isValidCashClosing(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedOwner() && isValidId(closingId);
+    }
+
+    // Owner-Only Staff Email Authorization Registry
+    match /staffInvites/{emailId} {
+      allow get: if isValidEmailId(emailId) && (
+        isBootstrappedOwner() || (isVerified() && request.auth.token.email.lower() == emailId)
+      );
+      allow list: if isBootstrappedOwner();
+      allow create: if isBootstrappedOwner()
+        && isValidEmailId(emailId)
+        && isValidStaffInvite(incoming())
+        && incoming().email.lower() == emailId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isBootstrappedOwner()
+        && isValidEmailId(emailId)
+        && isValidStaffInvite(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']);
+      allow delete: if isBootstrappedOwner() && isValidEmailId(emailId);
+    }
+
+    // Owner/Admin UID Registry
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isAdmin() || (isVerified() && request.auth.uid == adminId));
       allow list: if isAdmin();

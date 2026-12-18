@@ -69,7 +69,7 @@
     },
     "RepairTicket": {
       "title": "RepairTicket",
-      "description": "Customer mobile repair booking and workshop tracking ticket",
+      "description": "Customer mobile repair booking and workshop tracking ticket with warranty tracking",
       "type": "object",
       "properties": {
         "ticketCode": { "type": "string", "maxLength": 32, "pattern": "^REP-[A-Z0-9]{4,12}$" },
@@ -82,11 +82,13 @@
         "preferredDate": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "estimatedCost": { "type": "number" },
         "finalCost": { "type": "number" },
+        "warrantyDays": { "type": "number" },
+        "warrantyExpiresAt": { "type": "string", "maxLength": 20, "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$" },
         "status": { "type": "string", "enum": ["pending", "diagnosing", "in_progress", "ready", "completed", "cancelled"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["ticketCode", "customerUid", "customerName", "phone", "deviceModel", "issueCategory", "issueNotes", "preferredDate", "estimatedCost", "finalCost", "status", "createdAt", "updatedAt"]
+      "required": ["ticketCode", "customerUid", "customerName", "phone", "deviceModel", "issueCategory", "issueNotes", "preferredDate", "estimatedCost", "finalCost", "warrantyDays", "warrantyExpiresAt", "status", "createdAt", "updatedAt"]
     },
     "Transaction": {
       "title": "Transaction",
@@ -124,6 +126,58 @@
       },
       "required": ["customerName", "phone", "description", "totalAmount", "paidAmount", "dueAmount", "status", "createdAt", "updatedAt"]
     },
+    "Recharge": {
+      "title": "Recharge",
+      "description": "Flexiload, minute card, and MB/drive offer recharge ledger entry",
+      "type": "object",
+      "properties": {
+        "operator": { "type": "string", "enum": ["gp", "robi", "banglalink", "airtel", "teletalk"] },
+        "packType": { "type": "string", "enum": ["flexiload", "minute", "mb", "drive"] },
+        "phone": { "type": "string", "maxLength": 20, "pattern": "^[0-9+\\-\\s]{6,20}$" },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "commission": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "due"] },
+        "notes": { "type": "string", "maxLength": 250 },
+        "occurredAt": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["operator", "packType", "phone", "customerName", "amount", "commission", "paymentStatus", "notes", "occurredAt", "createdAt"]
+    },
+    "CashClosing": {
+      "title": "CashClosing",
+      "description": "Daily cash register closing and variance reconciliation log",
+      "type": "object",
+      "properties": {
+        "closingDate": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "openingCash": { "type": "number" },
+        "cashInflows": { "type": "number" },
+        "cashExpenses": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "countedCash": { "type": "number" },
+        "variance": { "type": "number" },
+        "bkashTotal": { "type": "number" },
+        "nagadTotal": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "closedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["closingDate", "openingCash", "cashInflows", "cashExpenses", "expectedCash", "countedCash", "variance", "bkashTotal", "nagadTotal", "notes", "closedByEmail", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Owner-managed staff email authorization record",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["staff", "admin"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Authorized shop administrator registry",
@@ -139,27 +193,39 @@
   "firestore": {
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Publicly readable mobile accessories catalog managed by the shop owner"
+      "description": "Publicly readable mobile accessories catalog managed by authorized shop staff/owner"
     },
     "/services/{serviceId}": {
       "schema": { "$ref": "#/entities/RepairService" },
-      "description": "Publicly readable mobile repair services catalog managed by the shop owner"
+      "description": "Publicly readable mobile repair services catalog managed by authorized shop staff/owner"
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer cart checkout orders readable by owning customer and shop owner"
+      "description": "Customer cart checkout orders readable by owning customer and shop staff/owner"
     },
     "/repairs/{repairId}": {
       "schema": { "$ref": "#/entities/RepairTicket" },
-      "description": "Customer repair bookings readable by owning customer and shop owner"
+      "description": "Customer repair bookings with warranty tracking readable by owning customer and shop staff/owner"
     },
     "/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "Owner-only shop sales, income, due collections, and expenses ledger"
+      "description": "Staff/owner-only shop sales, income, due collections, and expenses ledger"
     },
     "/dues/{dueId}": {
       "schema": { "$ref": "#/entities/CustomerDue" },
-      "description": "Owner-only customer baki/due accounts"
+      "description": "Staff/owner-only customer baki/due accounts"
+    },
+    "/recharges/{rechargeId}": {
+      "schema": { "$ref": "#/entities/Recharge" },
+      "description": "Staff/owner-only Flexiload and operator offer ledger"
+    },
+    "/cashClosings/{closingId}": {
+      "schema": { "$ref": "#/entities/CashClosing" },
+      "description": "Staff/owner-only daily cash register closing audits"
+    },
+    "/staffInvites/{emailId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Owner-only staff email authorization records"
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

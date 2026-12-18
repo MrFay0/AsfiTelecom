@@ -2,7 +2,15 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type Language = 'bn' | 'en';
 export type AppView = 'storefront' | 'owner';
-export type OwnerTab = 'overview' | 'sales' | 'dues' | 'expenses' | 'catalog';
+export type OwnerTab =
+  | 'overview'
+  | 'sales'
+  | 'dues'
+  | 'expenses'
+  | 'flexiload'
+  | 'closing'
+  | 'catalog'
+  | 'staff';
 
 export type ProductCategory =
   | 'chargers'
@@ -38,6 +46,8 @@ export type TransactionType =
 
 export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'due';
 export type DueStatus = 'unpaid' | 'partial' | 'settled';
+export type TelecomOperator = 'gp' | 'robi' | 'banglalink' | 'airtel' | 'teletalk';
+export type RechargePackType = 'flexiload' | 'minute' | 'mb' | 'drive';
 
 export interface Product {
   id: string;
@@ -109,6 +119,8 @@ export interface RepairTicket {
   preferredDate: string;
   estimatedCost: number;
   finalCost: number;
+  warrantyDays?: number;
+  warrantyExpiresAt?: string;
   status: RepairStatus;
   createdAt?: Timestamp | Date;
   updatedAt?: Timestamp | Date;
@@ -142,6 +154,46 @@ export interface CustomerDue {
   updatedAt?: Timestamp | Date;
 }
 
+export interface Recharge {
+  id: string;
+  operator: TelecomOperator;
+  packType: RechargePackType;
+  phone: string;
+  customerName: string;
+  amount: number;
+  commission: number;
+  paymentStatus: 'paid' | 'due';
+  notes: string;
+  occurredAt: string;
+  createdAt?: Timestamp | Date;
+}
+
+export interface CashClosing {
+  id: string;
+  closingDate: string;
+  openingCash: number;
+  cashInflows: number;
+  cashExpenses: number;
+  expectedCash: number;
+  countedCash: number;
+  variance: number;
+  bkashTotal: number;
+  nagadTotal: number;
+  notes: string;
+  closedByEmail: string;
+  createdAt?: Timestamp | Date;
+}
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'staff' | 'admin';
+  active: boolean;
+  createdAt?: Timestamp | Date;
+  updatedAt?: Timestamp | Date;
+}
+
 export interface CartEntry {
   product: Product;
   qty: number;
@@ -151,6 +203,7 @@ export interface CartEntry {
 
 export const PHONE_REGEX = /^[0-9+\-\s]{6,20}$/;
 export const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+export const EMAIL_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
 
 export function formatBDT(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -163,6 +216,24 @@ export function todayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function computeExpiryDate(baseIsoDate: string, warrantyDays: number): string {
+  const days = Math.max(0, Math.min(365, Math.round(warrantyDays || 0)));
+  if (days <= 0) return '';
+  const base = DATE_REGEX.test(baseIsoDate) ? new Date(`${baseIsoDate}T00:00:00`) : new Date();
+  base.setDate(base.getDate() + days);
+  const y = base.getFullYear();
+  const m = String(base.getMonth() + 1).padStart(2, '0');
+  const d = String(base.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getWarrantyDaysLeft(warrantyExpiresAt?: string): number | null {
+  if (!warrantyExpiresAt || !DATE_REGEX.test(warrantyExpiresAt)) return null;
+  const today = new Date(`${todayIsoDate()}T00:00:00`).getTime();
+  const exp = new Date(`${warrantyExpiresAt}T00:00:00`).getTime();
+  return Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
 }
 
 export function generateShortCode(prefix: 'ORD' | 'REP'): string {
