@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+:root {
+  --asfi-navy: #0B1F3A;
+  --asfi-navy-surface: #132B4D;
+  --asfi-gold: #EAB308;
+  --asfi-gold-hover: #CA8A04;
+  --asfi-canvas: #F8FAFC;
+  --asfi-surface: #FFFFFF;
+  --asfi-border: #E2E8F0;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Public Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    background-color: var(--asfi-canvas);
+    color: #0F172A;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-text {
+  text-wrap: balance;
+}
