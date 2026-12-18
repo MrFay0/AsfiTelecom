@@ -16,7 +16,9 @@
         "price": { "type": "number" },
         "costPrice": { "type": "number" },
         "stock": { "type": "number" },
-        "imageUrl": { "type": "string", "maxLength": 300 },
+        "imageUrl": { "type": "string", "maxLength": 45000 },
+        "sku": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9\\-]{4,24}$" },
+        "priceCode": { "type": "string", "maxLength": 8, "pattern": "^[A-Z]{1,2}[A-E][0-9]$" },
         "brand": { "type": "string", "maxLength": 60 },
         "compareAtPrice": { "type": "number" },
         "active": { "type": "boolean" },
@@ -279,6 +281,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "defaultPhone", "wishlistIds", "addresses", "updatedAt"]
+    },
+    "RestockBatch": {
+      "title": "RestockBatch",
+      "description": "Shop restock intake session batch log with itemized cost, sell price, cipher code, and quantities",
+      "type": "object",
+      "properties": {
+        "batchCode": { "type": "string", "maxLength": 32, "pattern": "^RST-[A-Z0-9]{4,12}$" },
+        "supplierNote": { "type": "string", "maxLength": 200 },
+        "itemCount": { "type": "number" },
+        "totalUnits": { "type": "number" },
+        "totalCostAmount": { "type": "number" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "recordedByEmail": { "type": "string", "maxLength": 160 },
+        "occurredAt": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["batchCode", "supplierNote", "itemCount", "totalUnits", "totalCostAmount", "items", "recordedByEmail", "occurredAt", "createdAt"]
     }
   },
   "firestore": {
@@ -341,6 +360,10 @@
     "/customerProfiles/{uid}": {
       "schema": { "$ref": "#/entities/CustomerProfile" },
       "description": "Private customer saved addresses and synced wishlist owned by the customer"
+    },
+    "/restockBatches/{batchId}": {
+      "schema": { "$ref": "#/entities/RestockBatch" },
+      "description": "Staff/owner-only immutable restock purchase and barcode label batch history"
     }
   }
 }

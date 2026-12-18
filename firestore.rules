@@ -60,8 +60,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'nameEn', 'nameBn', 'category', 'descriptionEn', 'descriptionBn',
-          'price', 'costPrice', 'stock', 'imageUrl', 'brand', 'compareAtPrice',
-          'active', 'createdAt', 'updatedAt'
+          'price', 'costPrice', 'stock', 'imageUrl', 'sku', 'priceCode',
+          'brand', 'compareAtPrice', 'active', 'createdAt', 'updatedAt'
         ])
         && data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 120
         && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 120
@@ -71,7 +71,9 @@ service cloud.firestore {
         && data.price is number && data.price >= 0 && data.price <= 10000000
         && data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 10000000
         && data.stock is number && data.stock >= 0 && data.stock <= 1000000
-        && data.imageUrl is string && data.imageUrl.size() <= 300
+        && data.imageUrl is string && data.imageUrl.size() <= 45000
+        && (!('sku' in data) || (data.sku is string && data.sku.size() <= 32 && data.sku.matches('^(|[A-Z0-9\\-]{4,24})$')))
+        && (!('priceCode' in data) || (data.priceCode is string && data.priceCode.size() <= 8 && data.priceCode.matches('^(|[A-Z]{1,2}[A-E][0-9])$')))
         && (!('brand' in data) || (data.brand is string && data.brand.size() <= 60))
         && (!('compareAtPrice' in data) || (data.compareAtPrice is number && data.compareAtPrice >= 0 && data.compareAtPrice <= 10000000))
         && data.active is bool
@@ -395,8 +397,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'nameEn', 'nameBn', 'category', 'descriptionEn', 'descriptionBn',
-          'price', 'costPrice', 'stock', 'imageUrl', 'brand', 'compareAtPrice',
-          'active', 'updatedAt'
+          'price', 'costPrice', 'stock', 'imageUrl', 'sku', 'priceCode',
+          'brand', 'compareAtPrice', 'active', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(productId);
     }
@@ -704,6 +706,48 @@ service cloud.firestore {
           'displayName', 'defaultPhone', 'wishlistIds', 'addresses', 'updatedAt'
         ]);
       allow delete: if isValidId(uid) && (isAdmin() || (isVerified() && request.auth.uid == uid));
+    }
+
+    function isValidRestockBatch(data) {
+      return data.keys().hasAll([
+          'batchCode', 'supplierNote', 'itemCount', 'totalUnits',
+          'totalCostAmount', 'items', 'recordedByEmail', 'occurredAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'batchCode', 'supplierNote', 'itemCount', 'totalUnits',
+          'totalCostAmount', 'items', 'recordedByEmail', 'occurredAt', 'createdAt'
+        ])
+        && data.batchCode is string && data.batchCode.size() <= 32 && data.batchCode.matches('^RST-[A-Z0-9]{4,12}$')
+        && data.supplierNote is string && data.supplierNote.size() <= 200
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 50
+        && data.totalUnits is number && data.totalUnits >= 1 && data.totalUnits <= 100000
+        && data.totalCostAmount is number && data.totalCostAmount >= 0 && data.totalCostAmount <= 10000000
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items[0] is map
+        && data.items[0].keys().hasAll(['productId', 'sku', 'name', 'qtyAdded', 'costPrice', 'sellPrice', 'priceCode'])
+        && data.items[0].keys().hasOnly(['productId', 'sku', 'name', 'qtyAdded', 'costPrice', 'sellPrice', 'priceCode'])
+        && data.items[0].productId is string && data.items[0].productId.size() <= 128
+        && data.items[0].sku is string && data.items[0].sku.size() <= 32
+        && data.items[0].name is string && data.items[0].name.size() <= 140
+        && data.items[0].qtyAdded is number && data.items[0].qtyAdded >= 1 && data.items[0].qtyAdded <= 100000
+        && data.items[0].costPrice is number && data.items[0].costPrice >= 0 && data.items[0].costPrice <= 10000000
+        && data.items[0].sellPrice is number && data.items[0].sellPrice >= 0 && data.items[0].sellPrice <= 10000000
+        && data.items[0].priceCode is string && data.items[0].priceCode.size() <= 8
+        && data.recordedByEmail is string && data.recordedByEmail.size() >= 3 && data.recordedByEmail.size() <= 160
+        && data.occurredAt is string && data.occurredAt.size() <= 20 && data.occurredAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.createdAt is timestamp;
+    }
+
+    // Staff/Owner-Only Shop Restock Intake & Label Batches
+    match /restockBatches/{batchId} {
+      allow get: if isAdmin() && isValidId(batchId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(batchId)
+        && isValidRestockBatch(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedOwner() && isValidId(batchId);
     }
   }
 }

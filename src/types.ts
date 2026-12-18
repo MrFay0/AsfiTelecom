@@ -11,6 +11,7 @@ export type OwnerTab =
   | 'flexiload'
   | 'closing'
   | 'catalog'
+  | 'restock'
   | 'offers'
   | 'staff';
 
@@ -62,6 +63,8 @@ export interface Product {
   costPrice: number;
   stock: number;
   imageUrl: string;
+  sku?: string;
+  priceCode?: string;
   brand?: string;
   compareAtPrice?: number;
   active: boolean;
@@ -284,6 +287,53 @@ export interface CartEntry {
   qty: number;
 }
 
+export interface RestockBatchItem {
+  productId: string;
+  sku: string;
+  name: string;
+  qtyAdded: number;
+  costPrice: number;
+  sellPrice: number;
+  priceCode: string;
+}
+
+export interface RestockBatch {
+  id: string;
+  batchCode: string;
+  supplierNote: string;
+  itemCount: number;
+  totalUnits: number;
+  totalCostAmount: number;
+  items: RestockBatchItem[];
+  recordedByEmail: string;
+  occurredAt: string;
+  createdAt?: Timestamp | Date;
+}
+
+export interface OfflineSaleLine {
+  productId: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface OfflineSaleRecord {
+  offlineRef: string;
+  occurredAt: string;
+  recordedAtIso: string;
+  items: OfflineSaleLine[];
+  title: string;
+  totalAmount: number;
+  paidAmount: number;
+  dueAmount: number;
+  paymentMethod: PaymentMethod;
+  customerName: string;
+  phone: string;
+  notes: string;
+  synced: boolean;
+}
+
 // --- Validation & Formatting Utilities (Synced with firebase-blueprint.json & firestore.rules) ---
 
 export const PHONE_REGEX = /^[0-9+\-\s]{6,20}$/;
@@ -336,7 +386,7 @@ export function getWarrantyDaysLeft(warrantyExpiresAt?: string): number | null {
   return Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
 }
 
-export function generateShortCode(prefix: 'ORD' | 'REP'): string {
+export function generateShortCode(prefix: 'ORD' | 'REP' | 'RST'): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let suffix = '';
   for (let i = 0; i < 6; i += 1) {

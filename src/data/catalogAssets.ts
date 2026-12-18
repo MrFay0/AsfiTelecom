@@ -27,7 +27,9 @@ export const IMAGE_MAP: Record<string, string> = {
 export function resolveProductImage(imageUrl: string): string | null {
   if (!imageUrl) return null;
   if (IMAGE_MAP[imageUrl]) return IMAGE_MAP[imageUrl];
-  if (imageUrl.startsWith('/') || imageUrl.startsWith('http')) return imageUrl;
+  if (imageUrl.startsWith('/') || imageUrl.startsWith('http') || imageUrl.startsWith('data:image/')) {
+    return imageUrl;
+  }
   return null;
 }
 
@@ -47,6 +49,8 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     costPrice: 440,
     stock: 18,
     imageUrl: 'key:fast_charger',
+    sku: 'AT-330650',
+    priceCode: 'BB5',
     active: true,
   },
   {
@@ -64,6 +68,8 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     costPrice: 680,
     stock: 12,
     imageUrl: 'key:earphones',
+    sku: 'AT-200950',
+    priceCode: 'BE5',
     active: true,
   },
   {
@@ -81,6 +87,8 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     costPrice: 390,
     stock: 25,
     imageUrl: 'key:memory_card',
+    sku: 'AT-640550',
+    priceCode: 'BA5',
     active: true,
   },
   {
@@ -98,6 +106,8 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     costPrice: 580,
     stock: 15,
     imageUrl: 'key:battery',
+    sku: 'AT-400850',
+    priceCode: 'BD5',
     active: true,
   },
   {
@@ -114,6 +124,8 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     costPrice: 185,
     stock: 60,
     imageUrl: 'key:sim_packs',
+    sku: 'AT-100200',
+    priceCode: 'AC0',
     active: true,
   },
   {
@@ -130,6 +142,8 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     costPrice: 150,
     stock: 34,
     imageUrl: 'key:accessories',
+    sku: 'AT-500280',
+    priceCode: 'AC8',
     active: true,
   },
 ];

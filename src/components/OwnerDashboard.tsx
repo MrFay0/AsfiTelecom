@@ -29,6 +29,7 @@ import {
   Calculator,
   UserCheck,
   Flame,
+  Barcode,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_OWNER_EMAIL,
@@ -62,6 +63,7 @@ import {
   type Recharge,
   type RepairService,
   type RepairTicket,
+  type RestockBatch,
   type StaffInvite,
   type Transaction,
 } from '../types';
@@ -69,6 +71,7 @@ import { SalesPosTab } from './owner/SalesPosTab';
 import { DuesTab } from './owner/DuesTab';
 import { ExpensesTab } from './owner/ExpensesTab';
 import { CatalogOrdersTab } from './owner/CatalogOrdersTab';
+import { RestockStickersTab } from './owner/RestockStickersTab';
 import { FlexiloadTab } from './owner/FlexiloadTab';
 import { CashClosingTab } from './owner/CashClosingTab';
 import { StaffAccessTab } from './owner/StaffAccessTab';
@@ -112,6 +115,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [repairs, setRepairs] = useState<RepairTicket[]>([]);
   const [recharges, setRecharges] = useState<Recharge[]>([]);
   const [cashClosings, setCashClosings] = useState<CashClosing[]>([]);
+  const [restockBatches, setRestockBatches] = useState<RestockBatch[]>([]);
   const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [dateRange, setDateRange] = useState<'today' | 'month' | 'all'>('all');
@@ -172,13 +176,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     if (!authReady || !user || !isAdmin) return;
     setLoadingData(true);
     try {
-      const [txSnap, dueSnap, ordSnap, repSnap, recSnap, closeSnap, staffSnap] = await Promise.all([
+      const [txSnap, dueSnap, ordSnap, repSnap, recSnap, closeSnap, restockSnap, staffSnap] = await Promise.all([
         getDocs(query(collection(db, 'transactions'), orderBy('createdAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'dues'), orderBy('updatedAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(collection(db, 'recharges'), orderBy('createdAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'cashClosings'), orderBy('createdAt', 'desc'), limit(60))),
+        getDocs(query(collection(db, 'restockBatches'), orderBy('createdAt', 'desc'), limit(50))),
         isBootstrappedOwner
           ? getDocs(query(collection(db, 'staffInvites'), orderBy('createdAt', 'desc'), limit(50)))
           : Promise.resolve(null),
@@ -197,6 +202,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       );
       setCashClosings(
         closeSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashClosing, 'id'>) }))
+      );
+      setRestockBatches(
+        restockSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RestockBatch, 'id'>) }))
       );
       if (staffSnap) {
         setStaffInvites(
@@ -480,6 +488,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     { id: 'flexiload', label: copy.tabFlexiload, icon: <Smartphone className="w-4 h-4" /> },
     { id: 'closing', label: copy.tabClosing, icon: <Calculator className="w-4 h-4" /> },
     { id: 'catalog', label: copy.tabCatalog, icon: <Package className="w-4 h-4" /> },
+    { id: 'restock', label: copy.tabRestock, icon: <Barcode className="w-4 h-4" /> },
     { id: 'offers', label: copy.tabOffers, icon: <Flame className="w-4 h-4" /> },
     ...(isBootstrappedOwner
       ? [{ id: 'staff' as OwnerTab, label: copy.tabStaff, icon: <UserCheck className="w-4 h-4" /> }]
@@ -918,6 +927,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               services={services}
               orders={orders}
               repairs={repairs}
+              onChanged={handleRefreshAll}
+            />
+          </div>
+        )}
+
+        {activeTab === 'restock' && (
+          <div className="animate-enter">
+            <RestockStickersTab
+              lang={lang}
+              userEmail={user.email || ''}
+              products={products}
+              restockBatches={restockBatches}
               onChanged={handleRefreshAll}
             />
           </div>

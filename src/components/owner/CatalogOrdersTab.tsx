@@ -25,6 +25,12 @@ import {
   formatRepairReceiptText,
 } from '../../utils/whatsapp';
 import {
+  encodePriceCode,
+  generateProductSku,
+  getEffectivePriceCode,
+  getEffectiveProductSku,
+} from '../../utils/barcodeCipher';
+import {
   clampPositiveNumber,
   clampString,
   computeExpiryDate,
@@ -124,16 +130,19 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
     e.preventDefault();
     if (!editingProduct) return;
     try {
+      const nextSell = clampPositiveNumber(Number(editPrice) || 0);
       await updateDoc(doc(db, 'products', editingProduct.id), {
         nameEn: clampString(editNameEn || editNameBn, 120),
         nameBn: clampString(editNameBn || editNameEn, 120),
         brand: clampString(editBrand, 60),
         category: editCat,
-        price: clampPositiveNumber(Number(editPrice) || 0),
+        price: nextSell,
         compareAtPrice: clampPositiveNumber(Number(editComparePrice) || 0),
         costPrice: clampPositiveNumber(Number(editCost) || 0),
         stock: Math.round(clampPositiveNumber(Number(editStock) || 0)),
-        imageUrl: clampString(editImgKey, 300),
+        imageUrl: clampString(editImgKey, 45000),
+        sku: getEffectiveProductSku(editingProduct),
+        priceCode: encodePriceCode(nextSell),
         updatedAt: serverTimestamp(),
       });
       setEditingProduct(null);
@@ -238,6 +247,7 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
     e.preventDefault();
     if (!pNameEn.trim() && !pNameBn.trim()) return;
     try {
+      const sellVal = clampPositiveNumber(Number(pPrice) || 0);
       await addDoc(collection(db, 'products'), {
         nameEn: clampString(pNameEn || pNameBn, 120),
         nameBn: clampString(pNameBn || pNameEn, 120),
@@ -245,11 +255,13 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
         category: pCat,
         descriptionEn: clampString(pDesc || 'Genuine mobile accessory at Asfi Telecom.', 400),
         descriptionBn: clampString(pDesc || 'আসফি টেলিকমের মানসম্মত মোবাইল এক্সেসরিজ।', 400),
-        price: clampPositiveNumber(Number(pPrice) || 0),
+        price: sellVal,
         compareAtPrice: clampPositiveNumber(Number(pComparePrice) || 0),
         costPrice: clampPositiveNumber(Number(pCost) || 0),
         stock: Math.round(clampPositiveNumber(Number(pStock) || 0)),
         imageUrl: pImgKey,
+        sku: generateProductSku(firestoreProducts.map((p) => getEffectiveProductSku(p))),
+        priceCode: encodePriceCode(sellVal),
         active: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -636,10 +648,11 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                         <div className="font-semibold text-slate-900">
                           {lang === 'bn' ? prod.nameBn : prod.nameEn}
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-slate-500 font-mono-num">
                           {lang === 'bn'
                             ? CATEGORY_LABELS[prod.category].bn
-                            : CATEGORY_LABELS[prod.category].en}
+                            : CATEGORY_LABELS[prod.category].en}{' '}
+                          · {getEffectivePriceCode(prod)} · {getEffectiveProductSku(prod)}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#0B1F3A]">
