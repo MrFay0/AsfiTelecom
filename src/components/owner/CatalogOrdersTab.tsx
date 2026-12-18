@@ -66,8 +66,10 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [pNameEn, setPNameEn] = useState('');
   const [pNameBn, setPNameBn] = useState('');
+  const [pBrand, setPBrand] = useState('');
   const [pCat, setPCat] = useState<ProductCategory>('accessories');
   const [pPrice, setPPrice] = useState('');
+  const [pComparePrice, setPComparePrice] = useState('');
   const [pCost, setPCost] = useState('');
   const [pStock, setPStock] = useState('10');
   const [pImgKey, setPImgKey] = useState('key:accessories');
@@ -77,8 +79,10 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editNameEn, setEditNameEn] = useState('');
   const [editNameBn, setEditNameBn] = useState('');
+  const [editBrand, setEditBrand] = useState('');
   const [editCat, setEditCat] = useState<ProductCategory>('accessories');
   const [editPrice, setEditPrice] = useState('');
+  const [editComparePrice, setEditComparePrice] = useState('');
   const [editCost, setEditCost] = useState('');
   const [editStock, setEditStock] = useState('');
   const [editImgKey, setEditImgKey] = useState('key:accessories');
@@ -107,8 +111,10 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
     setEditingProduct(prod);
     setEditNameEn(prod.nameEn);
     setEditNameBn(prod.nameBn);
+    setEditBrand(prod.brand || '');
     setEditCat(prod.category);
     setEditPrice(String(prod.price));
+    setEditComparePrice(prod.compareAtPrice ? String(prod.compareAtPrice) : '');
     setEditCost(String(prod.costPrice));
     setEditStock(String(prod.stock));
     setEditImgKey(prod.imageUrl || 'key:accessories');
@@ -121,8 +127,10 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
       await updateDoc(doc(db, 'products', editingProduct.id), {
         nameEn: clampString(editNameEn || editNameBn, 120),
         nameBn: clampString(editNameBn || editNameEn, 120),
+        brand: clampString(editBrand, 60),
         category: editCat,
         price: clampPositiveNumber(Number(editPrice) || 0),
+        compareAtPrice: clampPositiveNumber(Number(editComparePrice) || 0),
         costPrice: clampPositiveNumber(Number(editCost) || 0),
         stock: Math.round(clampPositiveNumber(Number(editStock) || 0)),
         imageUrl: clampString(editImgKey, 300),
@@ -233,10 +241,12 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
       await addDoc(collection(db, 'products'), {
         nameEn: clampString(pNameEn || pNameBn, 120),
         nameBn: clampString(pNameBn || pNameEn, 120),
+        brand: clampString(pBrand, 60),
         category: pCat,
         descriptionEn: clampString(pDesc || 'Genuine mobile accessory at Asfi Telecom.', 400),
         descriptionBn: clampString(pDesc || 'আসফি টেলিকমের মানসম্মত মোবাইল এক্সেসরিজ।', 400),
         price: clampPositiveNumber(Number(pPrice) || 0),
+        compareAtPrice: clampPositiveNumber(Number(pComparePrice) || 0),
         costPrice: clampPositiveNumber(Number(pCost) || 0),
         stock: Math.round(clampPositiveNumber(Number(pStock) || 0)),
         imageUrl: pImgKey,
@@ -246,7 +256,9 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
       });
       setPNameEn('');
       setPNameBn('');
+      setPBrand('');
       setPPrice('');
+      setPComparePrice('');
       setPCost('');
       setPDesc('');
       setShowAddProduct(false);
@@ -365,6 +377,11 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{order.deliveryType === 'pickup' ? 'Pickup' : 'COD'}</span>
+                      {order.couponCode && (order.discountAmount || 0) > 0 && (
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 font-mono-num font-bold rounded">
+                          {order.couponCode} (-{formatBDT(order.discountAmount || 0)})
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm font-semibold text-slate-900">
                       {order.customerName} ({order.phone})
@@ -554,14 +571,32 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                   <option value="key:accessories">Image: Accessory</option>
                 </select>
               </div>
-              <input
-                type="text"
-                maxLength={400}
-                value={pDesc}
-                onChange={(e) => setPDesc(e.target.value)}
-                placeholder="Short description"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={pBrand}
+                  onChange={(e) => setPBrand(e.target.value)}
+                  placeholder="Brand (e.g. SanDisk, Anker)"
+                  className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={pComparePrice}
+                  onChange={(e) => setPComparePrice(e.target.value)}
+                  placeholder="Compare-At Price (৳, Optional)"
+                  className="px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                />
+                <input
+                  type="text"
+                  maxLength={400}
+                  value={pDesc}
+                  onChange={(e) => setPDesc(e.target.value)}
+                  placeholder="Short description"
+                  className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -834,6 +869,34 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                   onChange={(e) => setEditNameBn(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'ব্র্যান্ড' : 'Brand'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={editBrand}
+                    onChange={(e) => setEditBrand(e.target.value)}
+                    placeholder="e.g. SanDisk"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'পূর্বের মূল্য (৳)' : 'Compare-At Price (৳)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editComparePrice}
+                    onChange={(e) => setEditComparePrice(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

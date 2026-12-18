@@ -17,6 +17,8 @@
         "costPrice": { "type": "number" },
         "stock": { "type": "number" },
         "imageUrl": { "type": "string", "maxLength": 300 },
+        "brand": { "type": "string", "maxLength": 60 },
+        "compareAtPrice": { "type": "number" },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -60,6 +62,8 @@
         "itemCount": { "type": "number" },
         "items": { "type": "array" },
         "totalAmount": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 32 },
+        "discountAmount": { "type": "number" },
         "notes": { "type": "string", "maxLength": 300 },
         "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"] },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -188,6 +192,93 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "Deal": {
+      "title": "Deal",
+      "description": "Owner-managed Flash Deal tied to a catalog product with countdown expiry",
+      "type": "object",
+      "properties": {
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dealPrice": { "type": "number", "minimum": 0 },
+        "originalPrice": { "type": "number", "minimum": 0 },
+        "discountPercent": { "type": "number", "minimum": 0, "maximum": 99 },
+        "endsAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "badgeTextEn": { "type": "string", "maxLength": 40 },
+        "badgeTextBn": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleEn", "titleBn", "productId", "dealPrice", "originalPrice", "discountPercent", "endsAt", "badgeTextEn", "badgeTextBn", "active", "createdAt", "updatedAt"]
+    },
+    "PromoBanner": {
+      "title": "PromoBanner",
+      "description": "Owner-managed marketplace promotional hero banner slide",
+      "type": "object",
+      "properties": {
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subtitleEn": { "type": "string", "maxLength": 240 },
+        "subtitleBn": { "type": "string", "maxLength": 240 },
+        "ctaLabelEn": { "type": "string", "maxLength": 40 },
+        "ctaLabelBn": { "type": "string", "maxLength": 40 },
+        "targetPage": { "type": "string", "enum": ["shop", "offers", "repairs"] },
+        "accentTheme": { "type": "string", "enum": ["navy_gold", "deal_orange", "emerald"] },
+        "sortOrder": { "type": "number", "minimum": 0, "maximum": 100 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleEn", "titleBn", "subtitleEn", "subtitleBn", "ctaLabelEn", "ctaLabelBn", "targetPage", "accentTheme", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Owner-managed discount coupon code for checkout",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "discountType": { "type": "string", "enum": ["percent", "flat"] },
+        "discountValue": { "type": "number", "minimum": 1 },
+        "minOrderAmount": { "type": "number", "minimum": 0 },
+        "maxDiscount": { "type": "number", "minimum": 0 },
+        "expiresAt": { "type": "string", "format": "date" },
+        "descriptionEn": { "type": "string", "maxLength": 160 },
+        "descriptionBn": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "discountType", "discountValue", "minOrderAmount", "maxDiscount", "expiresAt", "descriptionEn", "descriptionBn", "active", "createdAt", "updatedAt"]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "Verified customer rating and review for a catalog product",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rating": { "type": "number", "minimum": 1, "maximum": 5 },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "customerUid", "customerName", "rating", "comment", "createdAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Private customer profile holding saved delivery addresses and synced wishlist IDs",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "defaultPhone": { "type": "string", "maxLength": 20 },
+        "wishlistIds": { "type": "array", "items": { "type": "string" } },
+        "addresses": { "type": "array", "items": { "type": "object" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "defaultPhone", "wishlistIds", "addresses", "updatedAt"]
     }
   },
   "firestore": {
@@ -230,6 +321,26 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Authorized shop owner/admin UID registry"
+    },
+    "/deals/{dealId}": {
+      "schema": { "$ref": "#/entities/Deal" },
+      "description": "Publicly readable Flash Deals managed by authorized shop staff/owner"
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/PromoBanner" },
+      "description": "Publicly readable promotional banners managed by authorized shop staff/owner"
+    },
+    "/coupons/{couponCode}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Publicly readable discount coupon codes managed by authorized shop staff/owner"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReview" },
+      "description": "Publicly readable customer product reviews created by verified signed-in users"
+    },
+    "/customerProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Private customer saved addresses and synced wishlist owned by the customer"
     }
   }
 }

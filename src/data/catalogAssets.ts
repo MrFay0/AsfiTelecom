@@ -3,7 +3,15 @@ import wirelessEarphonesImg from '../assets/images/product_wireless_earphones_17
 import memoryCardImg from '../assets/images/product_memory_card_1797569494775.jpg';
 import phoneBatteryImg from '../assets/images/product_phone_battery_1797569489323.jpg';
 import simPacksImg from '../assets/images/product_sim_packs_1797569490751.jpg';
-import type { Product, RepairService } from '../types';
+import {
+  futureIsoDate,
+  futureIsoDateTime,
+  type Coupon,
+  type Deal,
+  type Product,
+  type PromoBanner,
+  type RepairService,
+} from '../types';
 
 export const SHOP_BANNER_IMAGE = `${import.meta.env.BASE_URL}assets/aistudio/IMG_20261217_172906_577_db63089f.jpg`;
 
@@ -29,8 +37,12 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     nameEn: '33W USB-C Fast Charger & Braided Cable',
     nameBn: '৩৩ ওয়াট ফাস্ট চার্জার ও টাইপ-সি ক্যাবল',
     category: 'chargers',
-    descriptionEn: 'Safe high-speed PD wall adapter with durable 1m braided Type-C cable and surge protection.',
-    descriptionBn: 'সুরক্ষিত হাই-স্পিড চার্জার এডাপ্টার এবং টেকসই ব্রেইডেড টাইপ-সি ক্যাবল।',
+    brand: 'Anker / Oraimo',
+    compareAtPrice: 780,
+    descriptionEn:
+      'Safe high-speed PD wall adapter with durable 1m braided Type-C cable and surge protection.',
+    descriptionBn:
+      'সুরক্ষিত হাই-স্পিড চার্জার এডাপ্টার এবং টেকসই ব্রেইডেড টাইপ-সি ক্যাবল।',
     price: 650,
     costPrice: 440,
     stock: 18,
@@ -42,8 +54,12 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     nameEn: 'Wireless Earbuds & Hands-Free Audio',
     nameBn: 'ওয়্যারলেস ইয়ারবাডস ও হেডফোন',
     category: 'headphones',
-    descriptionEn: 'Clear call mic, deep bass acoustic drivers, and pocket charging case for daily use.',
-    descriptionBn: 'স্পষ্ট ভয়েস কল, ডিপ বেস এবং লং ব্যাকআপ চার্জিং কেসসহ হেডফোন।',
+    brand: 'Remax / Lenovo',
+    compareAtPrice: 1200,
+    descriptionEn:
+      'Clear call mic, deep bass acoustic drivers, and pocket charging case for daily use.',
+    descriptionBn:
+      'স্পষ্ট ভয়েস কল, ডিপ বেস এবং লং ব্যাকআপ চার্জিং কেসসহ হেডফোন।',
     price: 950,
     costPrice: 680,
     stock: 12,
@@ -55,8 +71,12 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     nameEn: '64GB High-Speed MicroSD Memory Card',
     nameBn: '৬৪ জিবি হাই-স্পিড মেমোরি কার্ড',
     category: 'memory_cards',
-    descriptionEn: 'Class 10 UHS-I microSDXC card with SD adapter for smartphones, cameras, and MP3 players.',
-    descriptionBn: 'স্মার্টফোন ও বাটন ফোনের জন্য ক্লাস-১০ হাই-স্পিড ৬৪ জিবি মেমোরি কার্ড।',
+    brand: 'SanDisk',
+    compareAtPrice: 650,
+    descriptionEn:
+      'Class 10 UHS-I microSDXC card with SD adapter for smartphones, cameras, and MP3 players.',
+    descriptionBn:
+      'স্মার্টফোন ও বাটন ফোনের জন্য ক্লাস-১০ হাই-স্পিড ৬৪ জিবি মেমোরি কার্ড।',
     price: 550,
     costPrice: 390,
     stock: 25,
@@ -68,8 +88,12 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     nameEn: 'Original Grade Smartphone Replacement Battery',
     nameBn: 'অরিজিনাল গ্রেড মোবাইল ব্যাটারি',
     category: 'batteries',
-    descriptionEn: 'Tested lithium-ion replacement battery (Samsung, Xiaomi, Realme, Vivo, Oppo) with warranty.',
-    descriptionBn: 'স্যামসাং, শাওমি, রিয়েলমি, ভিভো ও অপো ফোনের পরীক্ষিত লিথিয়াম ব্যাটারি।',
+    brand: 'Asfi Original Grade',
+    compareAtPrice: 1050,
+    descriptionEn:
+      'Tested lithium-ion replacement battery (Samsung, Xiaomi, Realme, Vivo, Oppo) with warranty.',
+    descriptionBn:
+      'স্যামসাং, শাওমি, রিয়েলমি, ভিভো ও অপো ফোনের পরীক্ষিত লিথিয়াম ব্যাটারি।',
     price: 850,
     costPrice: 580,
     stock: 15,
@@ -81,8 +105,11 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     nameEn: 'All-SIM Minute & MB Bundle Card (GP / Robi / BL)',
     nameBn: 'সকল সিমের মিনিট ও এমবি কার্ড',
     category: 'sim_cards',
-    descriptionEn: 'Instant top-up, minute bundles, and high-value internet MB cards for Grameenphone, Robi, Banglalink & Airtel.',
-    descriptionBn: 'গ্রামীণফোন, রবি, বাংলালিংক ও এয়ারটেল সিমের মিনিট ও ইন্টারনেট এমবি প্যাকেজ কার্ড।',
+    brand: 'GP / Robi / BL',
+    descriptionEn:
+      'Instant top-up, minute bundles, and high-value internet MB cards for Grameenphone, Robi, Banglalink & Airtel.',
+    descriptionBn:
+      'গ্রামীণফোন, রবি, বাংলালিংক ও এয়ারটেল সিমের মিনিট ও ইন্টারনেট এমবি প্যাকেজ কার্ড।',
     price: 199,
     costPrice: 185,
     stock: 60,
@@ -94,7 +121,10 @@ export const STARTER_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>[] = [
     nameEn: 'Fast Charging Cable & 9H Gorilla Glass Pack',
     nameBn: 'ফাস্ট চার্জিং ক্যাবল ও গ্লাস প্রোটেক্টর',
     category: 'accessories',
-    descriptionEn: 'Reinforced Type-C / Micro-USB cable bundled with edge-to-edge tempered screen glass.',
+    brand: 'Baseus',
+    compareAtPrice: 350,
+    descriptionEn:
+      'Reinforced Type-C / Micro-USB cable bundled with edge-to-edge tempered screen glass.',
     descriptionBn: 'মজবুত চার্জিং ক্যাবল এবং স্ক্রিন প্রোটেক্টর গ্লাস কম্বো।',
     price: 280,
     costPrice: 150,
@@ -110,8 +140,10 @@ export const STARTER_SERVICES: Omit<RepairService, 'createdAt' | 'updatedAt'>[] 
     titleEn: 'Display & Touch Screen Replacement',
     titleBn: 'ডিসপ্লে ও টাচ স্ক্রিন পরিবর্তন',
     category: 'display',
-    descriptionEn: 'Precision LCD/AMOLED assembly swap with dust-free sealing and full touch calibration.',
-    descriptionBn: 'অরিজিনাল মানের এলসিডি/অ্যামোলেড ডিসপ্লে ও টাচ স্ক্রিন নিখুঁতভাবে পরিবর্তন।',
+    descriptionEn:
+      'Precision LCD/AMOLED assembly swap with dust-free sealing and full touch calibration.',
+    descriptionBn:
+      'অরিজিনাল মানের এলসিডি/অ্যামোলেড ডিসপ্লে ও টাচ স্ক্রিন নিখুঁতভাবে পরিবর্তন।',
     estimatedPrice: 1800,
     turnaroundEn: '1–2 Hours',
     turnaroundBn: '১–২ ঘণ্টা',
@@ -122,8 +154,10 @@ export const STARTER_SERVICES: Omit<RepairService, 'createdAt' | 'updatedAt'>[] 
     titleEn: 'Motherboard IC & Microscope Micro-Soldering',
     titleBn: 'মাদারবোর্ড আইসি ও মাইক্রো-সোল্ডারিং',
     category: 'motherboard',
-    descriptionEn: 'Dead phone recovery, water damage cleaning, power IC, and network IC repair under stereo microscope.',
-    descriptionBn: 'ডেড ফোন সচল করা, পানি পড়া ফোন পরিষ্কার, পাওয়ার ও নেটওয়ার্ক আইসি রিপেয়ার।',
+    descriptionEn:
+      'Dead phone recovery, water damage cleaning, power IC, and network IC repair under stereo microscope.',
+    descriptionBn:
+      'ডেড ফোন সচল করা, পানি পড়া ফোন পরিষ্কার, পাওয়ার ও নেটওয়ার্ক আইসি রিপেয়ার।',
     estimatedPrice: 1200,
     turnaroundEn: 'Same Day',
     turnaroundBn: 'একই দিনে',
@@ -134,7 +168,8 @@ export const STARTER_SERVICES: Omit<RepairService, 'createdAt' | 'updatedAt'>[] 
     titleEn: 'Charging Port & Logic Flex Repair',
     titleBn: 'চার্জিং পোর্ট ও পিন পরিবর্তন',
     category: 'charging',
-    descriptionEn: 'Replace loose or damaged Type-C / Micro-USB charging jacks with fast-charge voltage testing.',
+    descriptionEn:
+      'Replace loose or damaged Type-C / Micro-USB charging jacks with fast-charge voltage testing.',
     descriptionBn: 'নষ্ট চার্জিং পিন, টাইপ-সি পোর্ট পরিবর্তন এবং ভোল্টেজ চেকিং।',
     estimatedPrice: 350,
     turnaroundEn: '45 Mins',
@@ -178,3 +213,118 @@ export const STARTER_SERVICES: Omit<RepairService, 'createdAt' | 'updatedAt'>[] 
     active: true,
   },
 ];
+
+export function buildStarterDeals(): Omit<Deal, 'createdAt' | 'updatedAt'>[] {
+  return [
+    {
+      id: 'deal-fast-charger-flash',
+      titleEn: '33W PD Charger Flash Drop',
+      titleBn: '৩৩ ওয়াট চার্জার ফ্ল্যাশ ডিল',
+      productId: 'prod-fast-charger-33w',
+      dealPrice: 549,
+      originalPrice: 780,
+      discountPercent: 30,
+      endsAt: futureIsoDateTime(48),
+      badgeTextEn: 'FLASH SALE',
+      badgeTextBn: 'ফ্ল্যাশ সেল',
+      active: true,
+    },
+    {
+      id: 'deal-tws-earbuds-flash',
+      titleEn: 'Wireless Earbuds Mega Offer',
+      titleBn: 'ইয়ারবাডস মেগা অফার',
+      productId: 'prod-tws-earbuds',
+      dealPrice: 790,
+      originalPrice: 1200,
+      discountPercent: 34,
+      endsAt: futureIsoDateTime(72),
+      badgeTextEn: 'HOT DEAL',
+      badgeTextBn: 'হট ডিল',
+      active: true,
+    },
+    {
+      id: 'deal-microsd-flash',
+      titleEn: '64GB SanDisk Super Saver',
+      titleBn: '৬৪ জিবি মেমোরি কার্ড অফার',
+      productId: 'prod-microsd-64gb',
+      dealPrice: 460,
+      originalPrice: 650,
+      discountPercent: 29,
+      endsAt: futureIsoDateTime(36),
+      badgeTextEn: 'LIMITED',
+      badgeTextBn: 'সীমিত সময়',
+      active: true,
+    },
+  ];
+}
+
+export const STARTER_BANNERS: Omit<PromoBanner, 'createdAt' | 'updatedAt'>[] = [
+  {
+    id: 'banner-flash-deals',
+    titleEn: 'Mega Accessories & Flash Deals',
+    titleBn: 'মেগা এক্সেসরিজ ও ফ্ল্যাশ ডিল',
+    subtitleEn: 'Up to 34% off fast chargers, wireless earbuds & memory cards. Pickup or COD in Siddhirganj.',
+    subtitleBn: 'ফাস্ট চার্জার, ইয়ারবাডস ও মেমোরি কার্ডে ৩৪% পর্যন্ত ছাড়। দোকান থেকে সংগ্রহ বা হোম ডেলিভারি।',
+    ctaLabelEn: 'Shop Flash Deals',
+    ctaLabelBn: 'ফ্ল্যাশ ডিল দেখুন',
+    targetPage: 'offers',
+    accentTheme: 'deal_orange',
+    sortOrder: 1,
+    active: true,
+  },
+  {
+    id: 'banner-microscope-lab',
+    titleEn: 'Microscope Mobile Servicing Lab',
+    titleBn: 'মাইক্রোস্কোপ মোবাইল সার্ভিসিং ল্যাব',
+    subtitleEn: 'Same-day Display, Battery, Charging Port & Motherboard IC repairs with service warranty.',
+    subtitleBn: 'ওয়ারেন্টিসহ একই দিনে ডিসপ্লে, ব্যাটারি, চার্জিং পোর্ট ও মাদারবোর্ড আইসি মেরামত।',
+    ctaLabelEn: 'Book Repair Now',
+    ctaLabelBn: 'সার্ভিসিং বুক করুন',
+    targetPage: 'repairs',
+    accentTheme: 'navy_gold',
+    sortOrder: 2,
+    active: true,
+  },
+  {
+    id: 'banner-sim-offers',
+    titleEn: 'All-SIM Minute, MB & Drive Offers',
+    titleBn: 'সকল সিমের মিনিট, এমবি ও ড্রাইভ অফার',
+    subtitleEn: 'Use coupon ASFI10 on accessory orders ৳500+ for instant 10% discount.',
+    subtitleBn: '৫০০+ টাকার অর্ডারে ASFI10 কুপন কোড ব্যবহার করে পান তাৎক্ষণিক ১০% ছাড়।',
+    ctaLabelEn: 'Browse Catalog',
+    ctaLabelBn: 'সব পণ্য দেখুন',
+    targetPage: 'shop',
+    accentTheme: 'emerald',
+    sortOrder: 3,
+    active: true,
+  },
+];
+
+export function buildStarterCoupons(): Omit<Coupon, 'createdAt' | 'updatedAt'>[] {
+  return [
+    {
+      id: 'ASFI10',
+      code: 'ASFI10',
+      discountType: 'percent',
+      discountValue: 10,
+      minOrderAmount: 500,
+      maxDiscount: 200,
+      expiresAt: futureIsoDate(45),
+      descriptionEn: '10% off (up to ৳200) on orders of ৳500 or more',
+      descriptionBn: '৫০০+ টাকার অর্ডারে ১০% ছাড় (সর্বোচ্চ ২০০ টাকা)',
+      active: true,
+    },
+    {
+      id: 'WELCOME50',
+      code: 'WELCOME50',
+      discountType: 'flat',
+      discountValue: 50,
+      minOrderAmount: 300,
+      maxDiscount: 50,
+      expiresAt: futureIsoDate(60),
+      descriptionEn: 'Flat ৳50 instant discount on any order ৳300+',
+      descriptionBn: '৩০০+ টাকার যেকোনো অর্ডারে ৫০ টাকা নগদ ছাড়',
+      active: true,
+    },
+  ];
+}

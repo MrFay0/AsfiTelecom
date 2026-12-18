@@ -2,6 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type Language = 'bn' | 'en';
 export type AppView = 'storefront' | 'owner';
+export type MarketplacePage = 'home' | 'shop' | 'offers' | 'repairs' | 'profile';
 export type OwnerTab =
   | 'overview'
   | 'sales'
@@ -10,6 +11,7 @@ export type OwnerTab =
   | 'flexiload'
   | 'closing'
   | 'catalog'
+  | 'offers'
   | 'staff';
 
 export type ProductCategory =
@@ -60,6 +62,8 @@ export interface Product {
   costPrice: number;
   stock: number;
   imageUrl: string;
+  brand?: string;
+  compareAtPrice?: number;
   active: boolean;
   isPreviewOnly?: boolean;
   createdAt?: Timestamp | Date;
@@ -101,6 +105,8 @@ export interface Order {
   itemCount: number;
   items: OrderItem[];
   totalAmount: number;
+  couponCode?: string;
+  discountAmount?: number;
   notes: string;
   status: OrderStatus;
   createdAt?: Timestamp | Date;
@@ -194,6 +200,85 @@ export interface StaffInvite {
   updatedAt?: Timestamp | Date;
 }
 
+export interface Deal {
+  id: string;
+  titleEn: string;
+  titleBn: string;
+  productId: string;
+  dealPrice: number;
+  originalPrice: number;
+  discountPercent: number;
+  endsAt: string;
+  badgeTextEn: string;
+  badgeTextBn: string;
+  active: boolean;
+  isPreviewOnly?: boolean;
+  createdAt?: Timestamp | Date;
+  updatedAt?: Timestamp | Date;
+}
+
+export interface PromoBanner {
+  id: string;
+  titleEn: string;
+  titleBn: string;
+  subtitleEn: string;
+  subtitleBn: string;
+  ctaLabelEn: string;
+  ctaLabelBn: string;
+  targetPage: 'shop' | 'offers' | 'repairs';
+  accentTheme: 'navy_gold' | 'deal_orange' | 'emerald';
+  sortOrder: number;
+  active: boolean;
+  isPreviewOnly?: boolean;
+  createdAt?: Timestamp | Date;
+  updatedAt?: Timestamp | Date;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discountType: 'percent' | 'flat';
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscount: number;
+  expiresAt: string;
+  descriptionEn: string;
+  descriptionBn: string;
+  active: boolean;
+  isPreviewOnly?: boolean;
+  createdAt?: Timestamp | Date;
+  updatedAt?: Timestamp | Date;
+}
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  customerUid: string;
+  customerName: string;
+  rating: number;
+  comment: string;
+  createdAt?: Timestamp | Date;
+}
+
+export interface SavedAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  area: string;
+  addressLine: string;
+  isDefault: boolean;
+}
+
+export interface CustomerProfile {
+  uid: string;
+  displayName: string;
+  defaultPhone: string;
+  wishlistIds: string[];
+  addresses: SavedAddress[];
+  updatedAt?: Timestamp | Date;
+}
+
 export interface CartEntry {
   product: Product;
   qty: number;
@@ -204,6 +289,7 @@ export interface CartEntry {
 export const PHONE_REGEX = /^[0-9+\-\s]{6,20}$/;
 export const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 export const EMAIL_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+export const COUPON_REGEX = /^[A-Z0-9_\-]{3,24}$/;
 
 export function formatBDT(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -216,6 +302,20 @@ export function todayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function futureIsoDate(daysAhead: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + daysAhead);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function futureIsoDateTime(hoursAhead: number): string {
+  const date = new Date(Date.now() + hoursAhead * 60 * 60 * 1000);
+  return date.toISOString().slice(0, 19) + 'Z';
 }
 
 export function computeExpiryDate(baseIsoDate: string, warrantyDays: number): string {
@@ -252,4 +352,116 @@ export function clampString(value: string, maxLength: number): string {
 export function clampPositiveNumber(value: number, max = 10000000): number {
   if (!Number.isFinite(value) || value < 0) return 0;
   return Math.min(Math.round(value * 100) / 100, max);
+}
+
+export function isDealActive(deal: Deal, nowMs = Date.now()): boolean {
+  if (!deal.active) return false;
+  const endMs = Date.parse(deal.endsAt);
+  return Number.isFinite(endMs) ? endMs > nowMs : false;
+}
+
+export function getActiveDealForProduct(
+  productId: string,
+  deals: Deal[],
+  nowMs = Date.now()
+): Deal | null {
+  const matches = deals.filter((d) => d.productId === productId && isDealActive(d, nowMs));
+  if (matches.length === 0) return null;
+  return matches.reduce((best, cur) => (cur.dealPrice < best.dealPrice ? cur : best), matches[0]);
+}
+
+export function getEffectiveProductPrice(
+  product: Product,
+  deals: Deal[],
+  nowMs = Date.now()
+): {
+  price: number;
+  originalPrice: number | null;
+  discountPercent: number;
+  deal: Deal | null;
+} {
+  const activeDeal = getActiveDealForProduct(product.id, deals, nowMs);
+  if (activeDeal && activeDeal.dealPrice < product.price) {
+    const baseOriginal = Math.max(
+      product.compareAtPrice || 0,
+      activeDeal.originalPrice || 0,
+      product.price
+    );
+    const pct =
+      activeDeal.discountPercent > 0
+        ? Math.round(activeDeal.discountPercent)
+        : Math.max(1, Math.round(((baseOriginal - activeDeal.dealPrice) / baseOriginal) * 100));
+    return {
+      price: activeDeal.dealPrice,
+      originalPrice: baseOriginal > activeDeal.dealPrice ? baseOriginal : null,
+      discountPercent: pct,
+      deal: activeDeal,
+    };
+  }
+
+  if (product.compareAtPrice && product.compareAtPrice > product.price) {
+    const pct = Math.max(
+      1,
+      Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100)
+    );
+    return {
+      price: product.price,
+      originalPrice: product.compareAtPrice,
+      discountPercent: pct,
+      deal: null,
+    };
+  }
+
+  return {
+    price: product.price,
+    originalPrice: null,
+    discountPercent: 0,
+    deal: null,
+  };
+}
+
+export function formatCountdownHMS(
+  endsAtIso: string,
+  nowMs = Date.now()
+): { expired: boolean; days: number; hours: string; minutes: string; seconds: string } {
+  const target = Date.parse(endsAtIso);
+  if (!Number.isFinite(target) || target <= nowMs) {
+    return { expired: true, days: 0, hours: '00', minutes: '00', seconds: '00' };
+  }
+  const diffSec = Math.floor((target - nowMs) / 1000);
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const minutes = Math.floor((diffSec % 3600) / 60);
+  const seconds = diffSec % 60;
+  return {
+    expired: false,
+    days,
+    hours: String(hours).padStart(2, '0'),
+    minutes: String(minutes).padStart(2, '0'),
+    seconds: String(seconds).padStart(2, '0'),
+  };
+}
+
+export function computeCouponDiscount(
+  coupon: Coupon,
+  subtotal: number
+): { valid: boolean; discountAmount: number; reason?: 'expired' | 'inactive' | 'min_order' } {
+  if (!coupon.active) {
+    return { valid: false, discountAmount: 0, reason: 'inactive' };
+  }
+  if (coupon.expiresAt && coupon.expiresAt < todayIsoDate()) {
+    return { valid: false, discountAmount: 0, reason: 'expired' };
+  }
+  if (subtotal < coupon.minOrderAmount) {
+    return { valid: false, discountAmount: 0, reason: 'min_order' };
+  }
+  let raw =
+    coupon.discountType === 'percent'
+      ? Math.round((subtotal * coupon.discountValue) / 100)
+      : Math.round(coupon.discountValue);
+  if (coupon.maxDiscount > 0) {
+    raw = Math.min(raw, coupon.maxDiscount);
+  }
+  const discountAmount = Math.max(0, Math.min(raw, subtotal));
+  return { valid: true, discountAmount };
 }

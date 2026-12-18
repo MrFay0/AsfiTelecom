@@ -9,6 +9,7 @@ import {
   type CartEntry,
   type CustomerDue,
   type Language,
+  type Product,
   type RepairTicket,
   type ServiceCategory,
   type Transaction,
@@ -65,17 +66,36 @@ export function formatWhatsAppCartOrder(params: {
   orderCode?: string;
   cart: CartEntry[];
   subtotal: number;
+  couponCode?: string;
+  discountAmount?: number;
+  finalTotal?: number;
   customerName: string;
   phone: string;
   deliveryType: 'pickup' | 'cod';
   address: string;
   notes: string;
+  effectivePrices?: Record<string, number>;
 }): string {
-  const { lang, orderCode, cart, subtotal, customerName, phone, deliveryType, address, notes } = params;
+  const {
+    lang,
+    orderCode,
+    cart,
+    subtotal,
+    couponCode,
+    discountAmount = 0,
+    finalTotal = subtotal,
+    customerName,
+    phone,
+    deliveryType,
+    address,
+    notes,
+    effectivePrices,
+  } = params;
   const shopName = lang === 'bn' ? SHOP_INFO.nameBn : SHOP_INFO.nameEn;
   const lines = cart.map((entry, i) => {
     const itemName = lang === 'bn' ? entry.product.nameBn : entry.product.nameEn;
-    return `${i + 1}. ${itemName} ×${entry.qty} = ${formatBDT(entry.product.price * entry.qty)}`;
+    const unit = effectivePrices?.[entry.product.id] ?? entry.product.price;
+    return `${i + 1}. ${itemName} ×${entry.qty} = ${formatBDT(unit * entry.qty)}`;
   });
 
   if (lang === 'bn') {
@@ -83,7 +103,9 @@ export function formatWhatsAppCartOrder(params: {
       `আসসালামু আলাইকুম, ${shopName} থেকে নতুন অর্ডার:`,
       orderCode ? `অর্ডার কোড: ${orderCode}` : '',
       ...lines,
-      `মোট মূল্য: ${formatBDT(subtotal)}`,
+      discountAmount > 0 ? `সাবটোটাল: ${formatBDT(subtotal)}` : '',
+      discountAmount > 0 && couponCode ? `কুপন (${couponCode}): -${formatBDT(discountAmount)}` : '',
+      `মোট মূল্য: ${formatBDT(finalTotal)}`,
       `ডেলিভারি: ${deliveryType === 'pickup' ? 'দোকান থেকে সংগ্রহ' : `ক্যাশ অন ডেলিভারি (${address || 'সিদ্ধিরগঞ্জ'})`}`,
       customerName ? `নাম: ${customerName}` : '',
       phone ? `মোবাইল: ${phone}` : '',
@@ -97,7 +119,9 @@ export function formatWhatsAppCartOrder(params: {
     `Hello ${shopName}, new accessory order:`,
     orderCode ? `Order Code: ${orderCode}` : '',
     ...lines,
-    `Total: ${formatBDT(subtotal)}`,
+    discountAmount > 0 ? `Subtotal: ${formatBDT(subtotal)}` : '',
+    discountAmount > 0 && couponCode ? `Coupon (${couponCode}): -${formatBDT(discountAmount)}` : '',
+    `Payable Total: ${formatBDT(finalTotal)}`,
     `Delivery: ${deliveryType === 'pickup' ? 'In-Shop Pickup (Siddhirganj)' : `Cash on Delivery (${address || 'Local'})`}`,
     customerName ? `Name: ${customerName}` : '',
     phone ? `Mobile: ${phone}` : '',
@@ -105,6 +129,19 @@ export function formatWhatsAppCartOrder(params: {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+export function formatWhatsAppProductInquiry(
+  lang: Language,
+  product: Product,
+  effectivePrice: number
+): string {
+  const shopName = lang === 'bn' ? SHOP_INFO.nameBn : SHOP_INFO.nameEn;
+  const name = lang === 'bn' ? product.nameBn : product.nameEn;
+  if (lang === 'bn') {
+    return `আসসালামু আলাইকুম ${shopName}, আমি "${name}" (${formatBDT(effectivePrice)}) পণ্যটি সম্পর্কে জানতে ও অর্ডার করতে চাই। স্টকে আছে কি?`;
+  }
+  return `Hello ${shopName}, I would like to inquire/order "${name}" listed at ${formatBDT(effectivePrice)}. Is it available now?`;
 }
 
 export function formatWhatsAppRepairInquiry(params: {

@@ -1,7 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { X, Plus, Minus, Trash2, CheckCircle2, ShoppingBag, MessageCircle, Copy, Check } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { db, handleFirestoreError, OperationType, signInWithGoogle } from '../firebase';
 import { t } from '../i18n/translations';
 import { resolveProductImage } from '../data/catalogAssets';
@@ -13,11 +25,16 @@ import {
 import {
   clampPositiveNumber,
   clampString,
+  computeCouponDiscount,
   formatBDT,
   generateShortCode,
+  getEffectiveProductPrice,
   PHONE_REGEX,
   type CartEntry,
+  type Coupon,
+  type Deal,
   type Language,
+  type SavedAddress,
 } from '../types';
 
 interface CartDrawerProps {
@@ -25,6 +42,11 @@ interface CartDrawerProps {
   lang: Language;
   user: User | null;
   cart: CartEntry[];
+  deals: Deal[];
+  coupons: Coupon[];
+  savedAddresses: SavedAddress[];
+  appliedCouponCode: string;
+  onApplyCouponCode: (code: string) => void;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
@@ -37,6 +59,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   lang,
   user,
   cart,
+  deals,
+  coupons,
+  savedAddresses,
+  appliedCouponCode,
+  onApplyCouponCode,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -49,26 +76,86 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [deliveryType, setDeliveryType] = useState<'pickup' | 'cod'>('pickup');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [couponError, setCouponError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedCode, setConfirmedCode] = useState('');
   const [confirmedMessage, setConfirmedMessage] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const effectivePrices = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of cart) {
+      map[entry.product.id] = getEffectiveProductPrice(entry.product, deals).price;
+    }
+    return map;
+  }, [cart, deals]);
+
   if (!open) return null;
 
-  const subtotal = cart.reduce((sum, entry) => sum + entry.product.price * entry.qty, 0);
+  const subtotal = cart.reduce(
+    (sum, entry) => sum + (effectivePrices[entry.product.id] ?? entry.product.price) * entry.qty,
+    0
+  );
   const totalCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
+
+  const matchedCoupon = appliedCouponCode
+    ? coupons.find((c) => c.code.toUpperCase() === appliedCouponCode.toUpperCase()) || null
+    : null;
+
+  const couponEval = matchedCoupon
+    ? computeCouponDiscount(matchedCoupon, subtotal)
+    : { valid: false, discountAmount: 0 };
+
+  const discountAmount = couponEval.valid ? couponEval.discountAmount : 0;
+  const finalTotal = Math.max(0, subtotal - discountAmount);
+
+  const handleApplyCode = () => {
+    setCouponError('');
+    const normalized = couponInput.trim().toUpperCase();
+    if (!normalized) return;
+    const found = coupons.find((c) => c.code.toUpperCase() === normalized);
+    if (!found || !found.active) {
+      setCouponError(copy.couponInvalidMsg);
+      return;
+    }
+    const res = computeCouponDiscount(found, subtotal);
+    if (!res.valid) {
+      if (res.reason === 'expired') setCouponError(copy.couponExpiredMsg);
+      else if (res.reason === 'min_order') {
+        setCouponError(
+          `${copy.couponMinOrderMsg} (${copy.minSpendLabel}: ${formatBDT(found.minOrderAmount)})`
+        );
+      } else {
+        setCouponError(copy.couponInvalidMsg);
+      }
+      return;
+    }
+    onApplyCouponCode(found.code);
+    setCouponInput('');
+  };
+
+  const handleFillSavedAddress = (addr: SavedAddress) => {
+    setCustomerName(addr.recipientName);
+    setPhone(addr.phone);
+    setDeliveryType('cod');
+    setAddress(`${addr.addressLine}, ${addr.area}`);
+  };
 
   const draftWhatsAppText = formatWhatsAppCartOrder({
     lang,
     cart,
     subtotal,
+    couponCode: discountAmount > 0 ? matchedCoupon?.code : undefined,
+    discountAmount,
+    finalTotal,
     customerName: clampString(customerName || user?.displayName || '', 100),
     phone: clampString(phone, 20),
     deliveryType,
     address: clampString(address, 250),
     notes: clampString(notes, 300),
+    effectivePrices,
   });
 
   const handleCopyText = async (key: string, text: string) => {
@@ -131,7 +218,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       productId: clampString(entry.product.id, 128),
       name: clampString(lang === 'bn' ? entry.product.nameBn : entry.product.nameEn, 140),
       qty: Math.min(Math.max(1, Math.round(entry.qty)), 100),
-      price: clampPositiveNumber(entry.product.price),
+      price: clampPositiveNumber(effectivePrices[entry.product.id] ?? entry.product.price),
     }));
 
     const itemsSummary = clampString(
@@ -152,7 +239,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         itemsSummary,
         itemCount: Math.min(totalCount, 100),
         items: boundedItems,
-        totalAmount: clampPositiveNumber(subtotal),
+        totalAmount: clampPositiveNumber(finalTotal),
+        ...(discountAmount > 0 && matchedCoupon
+          ? {
+              couponCode: clampString(matchedCoupon.code, 32),
+              discountAmount: clampPositiveNumber(discountAmount),
+            }
+          : {}),
         notes: clampString(notes, 300),
         status: 'pending',
         createdAt: serverTimestamp(),
@@ -163,15 +256,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         orderCode,
         cart,
         subtotal,
+        couponCode: discountAmount > 0 ? matchedCoupon?.code : undefined,
+        discountAmount,
+        finalTotal,
         customerName: cleanName,
         phone: cleanPhone,
         deliveryType,
         address: cleanAddress,
         notes: clampString(notes, 300),
+        effectivePrices,
       });
       setConfirmedMessage(receiptText);
       setConfirmedCode(orderCode);
       onClearCart();
+      onApplyCouponCode('');
       onOrderCreated();
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'orders');
@@ -268,6 +366,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-slate-50/40">
                 {cart.map(({ product, qty }) => {
                   const imgSrc = resolveProductImage(product.imageUrl);
+                  const unitPrice = effectivePrices[product.id] ?? product.price;
                   return (
                     <div key={product.id} className="p-3.5 flex items-center gap-3.5">
                       <div className="w-16 h-16 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
@@ -287,9 +386,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           {lang === 'bn' ? product.nameBn : product.nameEn}
                         </p>
                         <p className="text-xs font-mono-num text-slate-600 mt-0.5">
-                          {formatBDT(product.price)} × {qty} ={' '}
+                          {formatBDT(unitPrice)} × {qty} ={' '}
                           <span className="font-semibold text-[#0B1F3A]">
-                            {formatBDT(product.price * qty)}
+                            {formatBDT(unitPrice * qty)}
                           </span>
                         </p>
                         <div className="flex items-center gap-2 mt-2">
@@ -327,13 +426,94 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 })}
               </div>
 
+              {/* Coupon Promo Code Box */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <label className="block text-xs font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>{copy.promoCodeLabel}</span>
+                </label>
+
+                {matchedCoupon && couponEval.valid ? (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg text-xs">
+                    <span className="font-mono-num font-bold text-emerald-800">
+                      {matchedCoupon.code} (-{formatBDT(discountAmount)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onApplyCouponCode('')}
+                      className="text-red-600 font-semibold hover:underline cursor-pointer"
+                    >
+                      {copy.removeCodeBtn}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder={copy.promoCodePlaceholder}
+                      className="flex-1 px-3 py-2 text-xs font-mono-num uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyCode}
+                      className="px-3.5 py-2 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] cursor-pointer"
+                    >
+                      {copy.applyCodeBtn}
+                    </button>
+                  </div>
+                )}
+
+                {couponError && <p className="text-[11px] text-red-600">{couponError}</p>}
+              </div>
+
               <form onSubmit={handlePlaceOrder} className="space-y-4">
-                <div className="flex items-center justify-between py-3 border-y border-slate-200">
-                  <span className="text-sm font-medium text-slate-600">{copy.subtotal}</span>
-                  <span className="text-xl font-bold font-mono-num text-[#0B1F3A]">
-                    {formatBDT(subtotal)}
-                  </span>
+                <div className="py-3 border-y border-slate-200 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>{copy.subtotal}</span>
+                    <span className="font-mono-num font-semibold">{formatBDT(subtotal)}</span>
+                  </div>
+                  {discountAmount > 0 && (
+                    <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold">
+                      <span>
+                        {copy.discountLabel} ({matchedCoupon?.code})
+                      </span>
+                      <span className="font-mono-num">-{formatBDT(discountAmount)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-sm font-bold text-[#0B1F3A]">
+                      {copy.finalPayableLabel}
+                    </span>
+                    <span className="text-xl font-bold font-mono-num text-[#0B1F3A]">
+                      {formatBDT(finalTotal)}
+                    </span>
+                  </div>
                 </div>
+
+                {/* Quick-fill Saved Address Chips */}
+                {savedAddresses.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-[#0B1F3A]" />
+                      <span>{copy.useSavedAddress}</span>
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {savedAddresses.map((addr) => (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          onClick={() => handleFillSavedAddress(addr)}
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[#0B1F3A] rounded-lg cursor-pointer"
+                        >
+                          {addr.label}: {addr.area}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -453,7 +633,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     ? lang === 'bn'
                       ? 'অপেক্ষা করুন...'
                       : 'Submitting...'
-                    : `${copy.placeOrder} · ${formatBDT(subtotal)}`}
+                    : `${copy.placeOrder} · ${formatBDT(finalTotal)}`}
                 </button>
 
                 <div className="pt-2 border-t border-slate-200 space-y-2">

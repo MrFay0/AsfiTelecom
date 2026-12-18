@@ -28,6 +28,7 @@ import {
   Smartphone,
   Calculator,
   UserCheck,
+  Flame,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_OWNER_EMAIL,
@@ -38,17 +39,26 @@ import {
   signInWithGoogle,
 } from '../firebase';
 import { PAYMENT_METHOD_LABELS, SHOP_INFO, TRANSACTION_TYPE_LABELS, t } from '../i18n/translations';
-import { STARTER_PRODUCTS, STARTER_SERVICES } from '../data/catalogAssets';
+import {
+  buildStarterCoupons,
+  buildStarterDeals,
+  STARTER_BANNERS,
+  STARTER_PRODUCTS,
+  STARTER_SERVICES,
+} from '../data/catalogAssets';
 import {
   formatBDT,
   todayIsoDate,
   type AppView,
   type CashClosing,
+  type Coupon,
   type CustomerDue,
+  type Deal,
   type Language,
   type Order,
   type OwnerTab,
   type Product,
+  type PromoBanner,
   type Recharge,
   type RepairService,
   type RepairTicket,
@@ -62,6 +72,7 @@ import { CatalogOrdersTab } from './owner/CatalogOrdersTab';
 import { FlexiloadTab } from './owner/FlexiloadTab';
 import { CashClosingTab } from './owner/CashClosingTab';
 import { StaffAccessTab } from './owner/StaffAccessTab';
+import { OffersDealsTab } from './owner/OffersDealsTab';
 
 interface OwnerDashboardProps {
   lang: Language;
@@ -70,6 +81,9 @@ interface OwnerDashboardProps {
   user: User | null;
   products: Product[];
   services: RepairService[];
+  deals: Deal[];
+  banners: PromoBanner[];
+  coupons: Coupon[];
   onRefreshCatalog: () => void;
   onNavigateView: (view: AppView) => void;
 }
@@ -81,6 +95,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   user,
   products,
   services,
+  deals,
+  banners,
+  coupons,
   onRefreshCatalog,
   onNavigateView,
 }) => {
@@ -244,10 +261,40 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           });
         }
       }
+      if (deals.every((d) => d.isPreviewOnly)) {
+        for (const deal of buildStarterDeals()) {
+          const { id, ...rest } = deal;
+          batch.set(doc(db, 'deals', id), {
+            ...rest,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      if (banners.every((b) => b.isPreviewOnly)) {
+        for (const banner of STARTER_BANNERS) {
+          const { id, ...rest } = banner;
+          batch.set(doc(db, 'banners', id), {
+            ...rest,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      if (coupons.every((c) => c.isPreviewOnly)) {
+        for (const coupon of buildStarterCoupons()) {
+          const { id, ...rest } = coupon;
+          batch.set(doc(db, 'coupons', id), {
+            ...rest,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
       await batch.commit();
       onRefreshCatalog();
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'products/services');
+      handleFirestoreError(error, OperationType.WRITE, 'products/services/promos');
     } finally {
       setSeeding(false);
     }
@@ -433,6 +480,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     { id: 'flexiload', label: copy.tabFlexiload, icon: <Smartphone className="w-4 h-4" /> },
     { id: 'closing', label: copy.tabClosing, icon: <Calculator className="w-4 h-4" /> },
     { id: 'catalog', label: copy.tabCatalog, icon: <Package className="w-4 h-4" /> },
+    { id: 'offers', label: copy.tabOffers, icon: <Flame className="w-4 h-4" /> },
     ...(isBootstrappedOwner
       ? [{ id: 'staff' as OwnerTab, label: copy.tabStaff, icon: <UserCheck className="w-4 h-4" /> }]
       : []),
@@ -870,6 +918,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               services={services}
               orders={orders}
               repairs={repairs}
+              onChanged={handleRefreshAll}
+            />
+          </div>
+        )}
+
+        {activeTab === 'offers' && (
+          <div className="animate-enter">
+            <OffersDealsTab
+              lang={lang}
+              products={products}
+              deals={deals}
+              banners={banners}
+              coupons={coupons}
               onChanged={handleRefreshAll}
             />
           </div>

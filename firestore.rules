@@ -15,6 +15,10 @@ service cloud.firestore {
       return id is string && id.size() >= 5 && id.size() <= 160 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
     }
 
+    function isValidCouponId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 24 && id.matches('^[A-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -56,7 +60,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'nameEn', 'nameBn', 'category', 'descriptionEn', 'descriptionBn',
-          'price', 'costPrice', 'stock', 'imageUrl', 'active', 'createdAt', 'updatedAt'
+          'price', 'costPrice', 'stock', 'imageUrl', 'brand', 'compareAtPrice',
+          'active', 'createdAt', 'updatedAt'
         ])
         && data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 120
         && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 120
@@ -67,6 +72,8 @@ service cloud.firestore {
         && data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 10000000
         && data.stock is number && data.stock >= 0 && data.stock <= 1000000
         && data.imageUrl is string && data.imageUrl.size() <= 300
+        && (!('brand' in data) || (data.brand is string && data.brand.size() <= 60))
+        && (!('compareAtPrice' in data) || (data.compareAtPrice is number && data.compareAtPrice >= 0 && data.compareAtPrice <= 10000000))
         && data.active is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -103,7 +110,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'orderCode', 'customerUid', 'customerName', 'phone', 'address',
           'deliveryType', 'itemsSummary', 'itemCount', 'items', 'totalAmount',
-          'notes', 'status', 'createdAt', 'updatedAt'
+          'couponCode', 'discountAmount', 'notes', 'status', 'createdAt', 'updatedAt'
         ])
         && data.orderCode is string && data.orderCode.size() <= 32 && data.orderCode.matches('^ORD-[A-Z0-9]{4,12}$')
         && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 && data.customerUid.matches('^[a-zA-Z0-9_\\-]+$')
@@ -122,6 +129,8 @@ service cloud.firestore {
         && data.items[0].qty is number && data.items[0].qty >= 1 && data.items[0].qty <= 100
         && data.items[0].price is number && data.items[0].price >= 0
         && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32))
+        && (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 10000000))
         && data.notes is string && data.notes.size() <= 300
         && data.status in ['pending', 'confirmed', 'completed', 'cancelled']
         && data.createdAt is timestamp
@@ -263,6 +272,111 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDeal(data) {
+      return data.keys().hasAll([
+          'titleEn', 'titleBn', 'productId', 'dealPrice', 'originalPrice',
+          'discountPercent', 'endsAt', 'badgeTextEn', 'badgeTextBn', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleEn', 'titleBn', 'productId', 'dealPrice', 'originalPrice',
+          'discountPercent', 'endsAt', 'badgeTextEn', 'badgeTextBn', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 120
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.dealPrice is number && data.dealPrice >= 0 && data.dealPrice <= 10000000
+        && data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 10000000
+        && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 99
+        && data.endsAt is string && data.endsAt.size() >= 10 && data.endsAt.size() <= 40
+        && data.badgeTextEn is string && data.badgeTextEn.size() <= 40
+        && data.badgeTextBn is string && data.badgeTextBn.size() <= 40
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll([
+          'titleEn', 'titleBn', 'subtitleEn', 'subtitleBn', 'ctaLabelEn', 'ctaLabelBn',
+          'targetPage', 'accentTheme', 'sortOrder', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleEn', 'titleBn', 'subtitleEn', 'subtitleBn', 'ctaLabelEn', 'ctaLabelBn',
+          'targetPage', 'accentTheme', 'sortOrder', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 120
+        && data.subtitleEn is string && data.subtitleEn.size() <= 240
+        && data.subtitleBn is string && data.subtitleBn.size() <= 240
+        && data.ctaLabelEn is string && data.ctaLabelEn.size() <= 40
+        && data.ctaLabelBn is string && data.ctaLabelBn.size() <= 40
+        && data.targetPage in ['shop', 'offers', 'repairs']
+        && data.accentTheme in ['navy_gold', 'deal_orange', 'emerald']
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasAll([
+          'code', 'discountType', 'discountValue', 'minOrderAmount', 'maxDiscount',
+          'expiresAt', 'descriptionEn', 'descriptionBn', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'discountType', 'discountValue', 'minOrderAmount', 'maxDiscount',
+          'expiresAt', 'descriptionEn', 'descriptionBn', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 3 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.discountType in ['percent', 'flat']
+        && data.discountValue is number && data.discountValue > 0 && data.discountValue <= 1000000
+        && data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 10000000
+        && data.maxDiscount is number && data.maxDiscount >= 0 && data.maxDiscount <= 10000000
+        && data.expiresAt is string && data.expiresAt.size() <= 20 && data.expiresAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.descriptionEn is string && data.descriptionEn.size() <= 160
+        && data.descriptionBn is string && data.descriptionBn.size() <= 160
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['productId', 'customerUid', 'customerName', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['productId', 'customerUid', 'customerName', 'rating', 'comment', 'createdAt'])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 && data.customerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomerProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'defaultPhone', 'wishlistIds', 'addresses', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'defaultPhone', 'wishlistIds', 'addresses', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.defaultPhone is string && data.defaultPhone.size() <= 20
+        && data.wishlistIds is list && data.wishlistIds.size() <= 50
+        && (data.wishlistIds.size() == 0 || (data.wishlistIds[0] is string && data.wishlistIds[0].size() <= 128))
+        && data.addresses is list && data.addresses.size() <= 10
+        && (
+          data.addresses.size() == 0 || (
+            data.addresses[0] is map
+            && data.addresses[0].keys().hasAll(['id', 'label', 'recipientName', 'phone', 'area', 'addressLine', 'isDefault'])
+            && data.addresses[0].keys().hasOnly(['id', 'label', 'recipientName', 'phone', 'area', 'addressLine', 'isDefault'])
+            && data.addresses[0].id is string && data.addresses[0].id.size() <= 64
+            && data.addresses[0].label is string && data.addresses[0].label.size() <= 40
+            && data.addresses[0].recipientName is string && data.addresses[0].recipientName.size() <= 100
+            && data.addresses[0].phone is string && data.addresses[0].phone.size() <= 20
+            && data.addresses[0].area is string && data.addresses[0].area.size() <= 80
+            && data.addresses[0].addressLine is string && data.addresses[0].addressLine.size() <= 200
+            && data.addresses[0].isDefault is bool
+          )
+        )
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Public Catalog: Products (no PII)
@@ -281,7 +395,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'nameEn', 'nameBn', 'category', 'descriptionEn', 'descriptionBn',
-          'price', 'costPrice', 'stock', 'imageUrl', 'active', 'updatedAt'
+          'price', 'costPrice', 'stock', 'imageUrl', 'brand', 'compareAtPrice',
+          'active', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(productId);
     }
@@ -487,6 +602,108 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
       allow delete: if isBootstrappedOwner() && isValidId(adminId);
+    }
+
+    // Public Flash Deals (Admin Managed)
+    match /deals/{dealId} {
+      allow get: if isValidId(dealId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(dealId)
+        && isValidDeal(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(dealId)
+        && isValidDeal(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleEn', 'titleBn', 'productId', 'dealPrice', 'originalPrice',
+          'discountPercent', 'endsAt', 'badgeTextEn', 'badgeTextBn', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(dealId);
+    }
+
+    // Public Promo Banners (Admin Managed)
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(bannerId)
+        && isValidBanner(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(bannerId)
+        && isValidBanner(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleEn', 'titleBn', 'subtitleEn', 'subtitleBn', 'ctaLabelEn', 'ctaLabelBn',
+          'targetPage', 'accentTheme', 'sortOrder', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    // Public Discount Coupons (Admin Managed)
+    match /coupons/{couponCode} {
+      allow get: if isValidCouponId(couponCode);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidCouponId(couponCode)
+        && isValidCoupon(incoming())
+        && incoming().code == couponCode
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidCouponId(couponCode)
+        && isValidCoupon(incoming())
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'discountType', 'discountValue', 'minOrderAmount', 'maxDiscount',
+          'expiresAt', 'descriptionEn', 'descriptionBn', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidCouponId(couponCode);
+    }
+
+    // Public Product Reviews (Verified Customer Create)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isVerified()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reviewId) && (
+        isAdmin() || (isVerified() && existing().customerUid == request.auth.uid)
+      );
+    }
+
+    // Private Customer Profiles (Addresses & Wishlist)
+    match /customerProfiles/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerified() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidCustomerProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidCustomerProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'defaultPhone', 'wishlistIds', 'addresses', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && (isAdmin() || (isVerified() && request.auth.uid == uid));
     }
   }
 }
