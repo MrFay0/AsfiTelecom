@@ -749,5 +749,79 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isBootstrappedOwner() && isValidId(batchId);
     }
+
+    function isValidProductCost(data) {
+      return data.keys().hasAll(['productId', 'costPrice', 'lastUpdatedByEmail', 'updatedAt'])
+        && data.keys().hasOnly(['productId', 'costPrice', 'lastUpdatedByEmail', 'updatedAt'])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 && data.productId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 10000000
+        && data.lastUpdatedByEmail is string && data.lastUpdatedByEmail.size() >= 3 && data.lastUpdatedByEmail.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-Only Secret Wholesale Cost Prices
+    match /productCosts/{productId} {
+      allow get: if isBootstrappedOwner() && isValidId(productId);
+      allow list: if isBootstrappedOwner();
+      allow create: if isBootstrappedOwner()
+        && isValidId(productId)
+        && isValidProductCost(incoming())
+        && incoming().productId == productId
+        && incoming().updatedAt == request.time;
+      allow update: if isBootstrappedOwner()
+        && isValidId(productId)
+        && isValidProductCost(incoming())
+        && incoming().productId == existing().productId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['costPrice', 'lastUpdatedByEmail', 'updatedAt']);
+      allow delete: if isBootstrappedOwner() && isValidId(productId);
+    }
+
+    function isValidSaleProfitLog(data) {
+      return data.keys().hasAll([
+          'transactionId', 'occurredAt', 'items', 'totalSellAmount',
+          'recordedByRole', 'recordedByEmail', 'hasCostSnapshot', 'totalCostAmount', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'transactionId', 'occurredAt', 'items', 'totalSellAmount',
+          'recordedByRole', 'recordedByEmail', 'hasCostSnapshot', 'totalCostAmount', 'createdAt'
+        ])
+        && data.transactionId is string && data.transactionId.size() <= 128 && data.transactionId.matches('^(|[a-zA-Z0-9_\\-]+)$')
+        && data.occurredAt is string && data.occurredAt.size() <= 20 && data.occurredAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 40
+        && data.items[0] is map
+        && data.items[0].keys().hasAll(['productId', 'sku', 'name', 'qty', 'unitSellPrice', 'unitCostSnapshot'])
+        && data.items[0].keys().hasOnly(['productId', 'sku', 'name', 'qty', 'unitSellPrice', 'unitCostSnapshot'])
+        && data.items[0].productId is string && data.items[0].productId.size() <= 128
+        && data.items[0].sku is string && data.items[0].sku.size() <= 32
+        && data.items[0].name is string && data.items[0].name.size() <= 140
+        && data.items[0].qty is number && data.items[0].qty >= 1 && data.items[0].qty <= 10000
+        && data.items[0].unitSellPrice is number && data.items[0].unitSellPrice >= 0 && data.items[0].unitSellPrice <= 10000000
+        && data.items[0].unitCostSnapshot is number && data.items[0].unitCostSnapshot >= -1 && data.items[0].unitCostSnapshot <= 10000000
+        && data.totalSellAmount is number && data.totalSellAmount >= 0 && data.totalSellAmount <= 10000000
+        && data.recordedByRole in ['owner', 'staff']
+        && data.recordedByEmail is string && data.recordedByEmail.size() >= 3 && data.recordedByEmail.size() <= 160
+        && data.hasCostSnapshot is bool
+        && data.totalCostAmount is number && data.totalCostAmount >= 0 && data.totalCostAmount <= 10000000
+        && data.createdAt is timestamp;
+    }
+
+    // Write-Only for Staff / Full Owner Access Per-Sale Profit Audit Log
+    match /saleProfitLogs/{logId} {
+      allow get: if isBootstrappedOwner() && isValidId(logId);
+      allow list: if isBootstrappedOwner();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidSaleProfitLog(incoming())
+        && (isBootstrappedOwner() || (incoming().recordedByRole == 'staff' && incoming().hasCostSnapshot == false && incoming().totalCostAmount == 0))
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedOwner()
+        && isValidId(logId)
+        && isValidSaleProfitLog(incoming())
+        && incoming().transactionId == existing().transactionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'hasCostSnapshot', 'totalCostAmount']);
+      allow delete: if isBootstrappedOwner() && isValidId(logId);
+    }
   }
 }

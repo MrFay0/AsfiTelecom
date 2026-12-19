@@ -45,6 +45,7 @@ import {
   type RepairService,
   type RepairStatus,
   type RepairTicket,
+  type SaleProfitLogItem,
   type ServiceCategory,
 } from '../../types';
 
@@ -54,6 +55,9 @@ interface CatalogOrdersTabProps {
   services: RepairService[];
   orders: Order[];
   repairs: RepairTicket[];
+  isBootstrappedOwner: boolean;
+  userEmail: string;
+  productCostsMap: Record<string, number>;
   onChanged: () => void;
 }
 
@@ -63,6 +67,9 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
   services,
   orders,
   repairs,
+  isBootstrappedOwner,
+  userEmail,
+  productCostsMap,
   onChanged,
 }) => {
   const copy = t(lang);
@@ -121,7 +128,7 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
     setEditCat(prod.category);
     setEditPrice(String(prod.price));
     setEditComparePrice(prod.compareAtPrice ? String(prod.compareAtPrice) : '');
-    setEditCost(String(prod.costPrice));
+    setEditCost(isBootstrappedOwner ? String(productCostsMap[prod.id] ?? 0) : '');
     setEditStock(String(prod.stock));
     setEditImgKey(prod.imageUrl || 'key:accessories');
   };
@@ -131,20 +138,30 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
     if (!editingProduct) return;
     try {
       const nextSell = clampPositiveNumber(Number(editPrice) || 0);
-      await updateDoc(doc(db, 'products', editingProduct.id), {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'products', editingProduct.id), {
         nameEn: clampString(editNameEn || editNameBn, 120),
         nameBn: clampString(editNameBn || editNameEn, 120),
         brand: clampString(editBrand, 60),
         category: editCat,
         price: nextSell,
         compareAtPrice: clampPositiveNumber(Number(editComparePrice) || 0),
-        costPrice: clampPositiveNumber(Number(editCost) || 0),
+        costPrice: 0,
         stock: Math.round(clampPositiveNumber(Number(editStock) || 0)),
         imageUrl: clampString(editImgKey, 45000),
         sku: getEffectiveProductSku(editingProduct),
         priceCode: encodePriceCode(nextSell),
         updatedAt: serverTimestamp(),
       });
+      if (isBootstrappedOwner) {
+        batch.set(doc(db, 'productCosts', editingProduct.id), {
+          productId: editingProduct.id,
+          costPrice: clampPositiveNumber(Number(editCost) || 0),
+          lastUpdatedByEmail: clampString(userEmail || 'owner@asfitelecom', 160),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
       setEditingProduct(null);
       onChanged();
     } catch (error) {
@@ -162,6 +179,7 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
 
       if (recordSale) {
         const txRef = doc(collection(db, 'transactions'));
+        const occurredAt = todayIsoDate();
         batch.set(txRef, {
           type: 'sale',
           category: 'online_order',
@@ -172,9 +190,42 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
           phone: order.phone,
           dueId: '',
           notes: `Online ${order.deliveryType}`,
-          occurredAt: todayIsoDate(),
+          occurredAt,
           createdAt: serverTimestamp(),
         });
+
+        if (order.items.length > 0) {
+          const profitRef = doc(collection(db, 'saleProfitLogs'));
+          let totalCost = 0;
+          const profitItems: SaleProfitLogItem[] = order.items.slice(0, 40).map((item) => {
+            const matchedProd = firestoreProducts.find((p) => p.id === item.productId);
+            const unitCost = isBootstrappedOwner
+              ? clampPositiveNumber(productCostsMap[item.productId] ?? 0)
+              : -1;
+            if (isBootstrappedOwner && unitCost >= 0) {
+              totalCost += unitCost * Math.max(0, item.qty);
+            }
+            return {
+              productId: item.productId,
+              sku: matchedProd ? clampString(getEffectiveProductSku(matchedProd), 32) : 'ONLINE',
+              name: clampString(item.name, 140),
+              qty: Math.max(1, Math.min(10000, Math.round(item.qty))),
+              unitSellPrice: clampPositiveNumber(item.price),
+              unitCostSnapshot: unitCost,
+            };
+          });
+          batch.set(profitRef, {
+            transactionId: txRef.id,
+            occurredAt,
+            items: profitItems,
+            totalSellAmount: clampPositiveNumber(order.totalAmount),
+            recordedByRole: isBootstrappedOwner ? 'owner' : 'staff',
+            recordedByEmail: clampString(userEmail || 'staff@asfitelecom', 160),
+            hasCostSnapshot: isBootstrappedOwner,
+            totalCostAmount: isBootstrappedOwner ? clampPositiveNumber(totalCost) : 0,
+            createdAt: serverTimestamp(),
+          });
+        }
 
         for (const item of order.items) {
           const matchedProd = firestoreProducts.find((p) => p.id === item.productId);
@@ -248,7 +299,9 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
     if (!pNameEn.trim() && !pNameBn.trim()) return;
     try {
       const sellVal = clampPositiveNumber(Number(pPrice) || 0);
-      await addDoc(collection(db, 'products'), {
+      const batch = writeBatch(db);
+      const prodRef = doc(collection(db, 'products'));
+      batch.set(prodRef, {
         nameEn: clampString(pNameEn || pNameBn, 120),
         nameBn: clampString(pNameBn || pNameEn, 120),
         brand: clampString(pBrand, 60),
@@ -257,7 +310,7 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
         descriptionBn: clampString(pDesc || 'আসফি টেলিকমের মানসম্মত মোবাইল এক্সেসরিজ।', 400),
         price: sellVal,
         compareAtPrice: clampPositiveNumber(Number(pComparePrice) || 0),
-        costPrice: clampPositiveNumber(Number(pCost) || 0),
+        costPrice: 0,
         stock: Math.round(clampPositiveNumber(Number(pStock) || 0)),
         imageUrl: pImgKey,
         sku: generateProductSku(firestoreProducts.map((p) => getEffectiveProductSku(p))),
@@ -266,6 +319,15 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (isBootstrappedOwner) {
+        batch.set(doc(db, 'productCosts', prodRef.id), {
+          productId: prodRef.id,
+          costPrice: clampPositiveNumber(Number(pCost) || 0),
+          lastUpdatedByEmail: clampString(userEmail || 'owner@asfitelecom', 160),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
       setPNameEn('');
       setPNameBn('');
       setPBrand('');
@@ -544,7 +606,7 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className={`grid grid-cols-1 gap-3 ${isBootstrappedOwner ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
                 <input
                   type="number"
                   required
@@ -554,14 +616,16 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                   placeholder="Sell Price (৳)"
                   className="px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
                 />
-                <input
-                  type="number"
-                  min={0}
-                  value={pCost}
-                  onChange={(e) => setPCost(e.target.value)}
-                  placeholder="Cost Price (৳)"
-                  className="px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
-                />
+                {isBootstrappedOwner && (
+                  <input
+                    type="number"
+                    min={0}
+                    value={pCost}
+                    onChange={(e) => setPCost(e.target.value)}
+                    placeholder="Cost Price (৳ Owner)"
+                    className="px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                  />
+                )}
                 <input
                   type="number"
                   min={0}
@@ -633,15 +697,20 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-4">{lang === 'bn' ? 'পণ্য' : 'Product'}</th>
                   <th className="py-3 px-4 text-right">{lang === 'bn' ? 'বিক্রয় মূল্য' : 'Price'}</th>
-                  <th className="py-3 px-4 text-right">{lang === 'bn' ? 'ক্রয় মূল্য' : 'Cost'}</th>
-                  <th className="py-3 px-4 text-right">{lang === 'bn' ? 'লাভ' : 'Margin'}</th>
+                  {isBootstrappedOwner && (
+                    <>
+                      <th className="py-3 px-4 text-right">{lang === 'bn' ? 'ক্রয় মূল্য' : 'Cost'}</th>
+                      <th className="py-3 px-4 text-right">{lang === 'bn' ? 'লাভ' : 'Margin'}</th>
+                    </>
+                  )}
                   <th className="py-3 px-4 text-center">{lang === 'bn' ? 'স্টক' : 'Stock'}</th>
                   <th className="py-3 px-4 text-right"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {firestoreProducts.map((prod) => {
-                  const margin = prod.price - prod.costPrice;
+                  const ownerCost = productCostsMap[prod.id] ?? 0;
+                  const margin = prod.price - ownerCost;
                   return (
                     <tr key={prod.id} className="hover:bg-slate-50">
                       <td className="py-3 px-4">
@@ -658,12 +727,21 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                       <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#0B1F3A]">
                         {formatBDT(prod.price)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono-num text-slate-500">
-                        {formatBDT(prod.costPrice)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono-num font-semibold text-emerald-700">
-                        +{formatBDT(margin)}
-                      </td>
+                      {isBootstrappedOwner && (
+                        <>
+                          <td className="py-3 px-4 text-right font-mono-num text-slate-500">
+                            {formatBDT(ownerCost)}
+                          </td>
+                          <td
+                            className={`py-3 px-4 text-right font-mono-num font-semibold ${
+                              margin >= 0 ? 'text-emerald-700' : 'text-red-600'
+                            }`}
+                          >
+                            {margin >= 0 ? '+' : ''}
+                            {formatBDT(margin)}
+                          </td>
+                        </>
+                      )}
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-center gap-2">
                           <button
@@ -912,7 +990,7 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className={`grid gap-3 ${isBootstrappedOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     {lang === 'bn' ? 'বিক্রয় মূল্য (৳)' : 'Sell Price (৳)'}
@@ -926,19 +1004,21 @@ export const CatalogOrdersTab: React.FC<CatalogOrdersTabProps> = ({
                     className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {lang === 'bn' ? 'ক্রয় মূল্য (৳)' : 'Cost Price (৳)'}
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={editCost}
-                    onChange={(e) => setEditCost(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
-                  />
-                </div>
+                {isBootstrappedOwner && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {lang === 'bn' ? 'ক্রয় মূল্য (৳ মালিক)' : 'Cost Price (৳ Owner)'}
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      value={editCost}
+                      onChange={(e) => setEditCost(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

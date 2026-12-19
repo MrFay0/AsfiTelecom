@@ -12,12 +12,17 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  Edit3,
   History,
   ImagePlus,
+  Minus,
   PackagePlus,
   Plus,
   Printer,
   RefreshCw,
+  Save,
+  ScanLine,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
@@ -49,6 +54,7 @@ import {
   type StickerGridLayout,
   type StickerPrintItem,
 } from '../../utils/stickerPdf';
+import { BarcodeCameraModal, playScannerBeep } from './BarcodeCameraModal';
 
 interface RestockDraftItem {
   tempId: string;
@@ -71,6 +77,8 @@ interface RestockDraftItem {
 interface RestockStickersTabProps {
   lang: Language;
   userEmail: string;
+  isBootstrappedOwner: boolean;
+  productCostsMap: Record<string, number>;
   products: Product[];
   restockBatches: RestockBatch[];
   onChanged: () => void;
@@ -81,11 +89,13 @@ const DRAFT_STORAGE_KEY = 'asfi_restock_draft_v1';
 export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
   lang,
   userEmail,
+  isBootstrappedOwner,
+  productCostsMap,
   products,
   restockBatches,
   onChanged,
 }) => {
-  const [subTab, setSubTab] = useState<'intake' | 'stickers' | 'history'>('intake');
+  const [subTab, setSubTab] = useState<'intake' | 'quickedit' | 'stickers' | 'history'>('intake');
   const [itemMode, setItemMode] = useState<'new' | 'existing'>('new');
 
   // New / Existing product intake form state
@@ -103,8 +113,18 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
   const [photoKb, setPhotoKb] = useState<number | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
 
+  // Camera scan & Quick Edit state
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const [quickEdits, setQuickEdits] = useState<
+    Record<string, { stock: string; price: string; cost: string }>
+  >({});
+  const [savingQuickId, setSavingQuickId] = useState<string | null>(null);
+  const [savedQuickId, setSavedQuickId] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const qtyInputRef = useRef<HTMLInputElement | null>(null);
 
   const [draftItems, setDraftItems] = useState<RestockDraftItem[]>(() => {
     try {
@@ -119,7 +139,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
 
   const [supplierNote, setSupplierNote] = useState('');
   const [occurredAt, setOccurredAt] = useState(todayIsoDate());
-  const [logExpense, setLogExpense] = useState(true);
+  const [logExpense, setLogExpense] = useState(isBootstrappedOwner);
   const [savingBatch, setSavingBatch] = useState(false);
   const [formMsg, setFormMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -193,12 +213,163 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
     setBrand(found.brand || '');
     setCategory(found.category);
     setDetails(found.descriptionEn);
-    setCostPrice(String(found.costPrice));
+    if (isBootstrappedOwner) {
+      const secretCost = productCostsMap[found.id] ?? 0;
+      setCostPrice(secretCost > 0 ? String(secretCost) : '');
+    } else {
+      setCostPrice('');
+    }
     setSellPrice(String(found.price));
     setSku(getEffectiveProductSku(found));
     setImageUrl(found.imageUrl || 'key:accessories');
     setPhotoKb(null);
   };
+
+  const handleBarcodeMatch = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    const upper = clean.toUpperCase();
+
+    if (subTab === 'quickedit') {
+      setQuickQuery(clean);
+      playScannerBeep();
+      return;
+    }
+
+    const match =
+      firestoreProducts.find(
+        (p) => getEffectiveProductSku(p).toUpperCase() === upper || p.id.toUpperCase() === upper
+      ) ||
+      (() => {
+        const cipherMatches = firestoreProducts.filter(
+          (p) => getEffectivePriceCode(p).toUpperCase() === upper
+        );
+        return cipherMatches.length === 1 ? cipherMatches[0] : null;
+      })() ||
+      (() => {
+        const lower = clean.toLowerCase();
+        const textMatches = firestoreProducts.filter(
+          (p) => p.nameEn.toLowerCase().includes(lower) || p.nameBn.toLowerCase().includes(lower)
+        );
+        return textMatches.length === 1 ? textMatches[0] : null;
+      })();
+
+    if (match) {
+      playScannerBeep();
+      setItemMode('existing');
+      handleSelectExisting(match.id);
+      setFormMsg({
+        type: 'ok',
+        text:
+          lang === 'bn'
+            ? `শনাক্ত হয়েছে: ${match.nameBn} — এখন নতুন সংখ্যা লিখে ব্যাচে যোগ করুন।`
+            : `Matched: ${match.nameEn} — enter restock quantity and add to batch.`,
+      });
+      window.setTimeout(() => qtyInputRef.current?.focus(), 60);
+    } else {
+      setFormMsg({
+        type: 'err',
+        text:
+          lang === 'bn'
+            ? `"${clean}" কোডের কোনো পণ্য পাওয়া যায়নি। নতুন পণ্য হিসেবে যোগ করতে পারেন।`
+            : `No existing product matched "${clean}". You can add it as a new product.`,
+      });
+    }
+  };
+
+  useEffect(() => {
+    if ((subTab !== 'intake' && subTab !== 'quickedit') || cameraOpen) return;
+    let buffer = '';
+    let lastKeyTime = 0;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastKeyTime > 85) buffer = '';
+      lastKeyTime = now;
+
+      if (e.key === 'Enter') {
+        if (buffer.length >= 3) {
+          e.preventDefault();
+          const code = buffer;
+          buffer = '';
+          handleBarcodeMatch(code);
+        } else {
+          buffer = '';
+        }
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        buffer += e.key;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handleQuickSaveRow = async (prod: Product) => {
+    const draft = quickEdits[prod.id];
+    const nextStock = Math.max(
+      0,
+      Math.round(clampPositiveNumber(Number(draft?.stock ?? prod.stock) || 0, 1000000))
+    );
+    const nextPrice = clampPositiveNumber(Number(draft?.price ?? prod.price) || 0);
+    const nextCost = isBootstrappedOwner
+      ? clampPositiveNumber(Number(draft?.cost ?? (productCostsMap[prod.id] ?? 0)) || 0)
+      : 0;
+
+    setSavingQuickId(prod.id);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'products', prod.id), {
+        stock: nextStock,
+        price: nextPrice,
+        costPrice: 0,
+        priceCode: encodePriceCode(nextPrice),
+        updatedAt: serverTimestamp(),
+      });
+      if (isBootstrappedOwner) {
+        batch.set(doc(db, 'productCosts', prod.id), {
+          productId: prod.id,
+          costPrice: nextCost,
+          lastUpdatedByEmail: clampString(userEmail || 'owner@asfitelecom', 160),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      setSavedQuickId(prod.id);
+      setQuickEdits((prev) => {
+        const copyMap = { ...prev };
+        delete copyMap[prod.id];
+        return copyMap;
+      });
+      window.setTimeout(() => setSavedQuickId((curr) => (curr === prod.id ? null : curr)), 1600);
+      onChanged();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `products/${prod.id}`);
+    } finally {
+      setSavingQuickId(null);
+    }
+  };
+
+  const filteredQuickProducts = useMemo(() => {
+    const q = quickQuery.trim().toLowerCase();
+    if (!q) return firestoreProducts;
+    return firestoreProducts.filter(
+      (p) =>
+        p.nameEn.toLowerCase().includes(q) ||
+        p.nameBn.toLowerCase().includes(q) ||
+        getEffectiveProductSku(p).toLowerCase().includes(q) ||
+        getEffectivePriceCode(p).toLowerCase().includes(q)
+    );
+  }, [firestoreProducts, quickQuery]);
 
   const handleAddToDraft = (e: React.FormEvent) => {
     e.preventDefault();
@@ -248,7 +419,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
         details || 'Genuine accessory stocked at Asfi Telecom.',
         400
       ),
-      costPrice: liveCostNum,
+      costPrice: isBootstrappedOwner ? liveCostNum : 0,
       sellPrice: liveSellNum,
       qty: liveQtyNum,
       sku: sanitizedSku,
@@ -307,20 +478,28 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
           const prodRef = doc(db, 'products', item.existingProductId);
           batch.update(prodRef, {
             stock: increment(item.qty),
-            costPrice: item.costPrice,
+            costPrice: 0,
             price: item.sellPrice,
             sku: item.sku,
             priceCode: item.priceCode,
             ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
             updatedAt: serverTimestamp(),
           });
+          if (isBootstrappedOwner) {
+            batch.set(doc(db, 'productCosts', item.existingProductId), {
+              productId: item.existingProductId,
+              costPrice: clampPositiveNumber(item.costPrice),
+              lastUpdatedByEmail: clampString(userEmail || 'owner@asfitelecom', 160),
+              updatedAt: serverTimestamp(),
+            });
+          }
           const labelName = lang === 'bn' ? item.nameBn : item.nameEn;
           batchItems.push({
             productId: item.existingProductId,
             sku: item.sku,
             name: clampString(labelName, 140),
             qtyAdded: item.qty,
-            costPrice: item.costPrice,
+            costPrice: 0,
             sellPrice: item.sellPrice,
             priceCode: item.priceCode,
           });
@@ -341,7 +520,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
             descriptionEn: item.details,
             descriptionBn: item.details,
             price: item.sellPrice,
-            costPrice: item.costPrice,
+            costPrice: 0,
             stock: item.qty,
             imageUrl: item.imageUrl || 'key:accessories',
             sku: item.sku,
@@ -351,13 +530,21 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          if (isBootstrappedOwner) {
+            batch.set(doc(db, 'productCosts', prodRef.id), {
+              productId: prodRef.id,
+              costPrice: clampPositiveNumber(item.costPrice),
+              lastUpdatedByEmail: clampString(userEmail || 'owner@asfitelecom', 160),
+              updatedAt: serverTimestamp(),
+            });
+          }
           const labelName = lang === 'bn' ? item.nameBn : item.nameEn;
           batchItems.push({
             productId: prodRef.id,
             sku: item.sku,
             name: clampString(labelName, 140),
             qtyAdded: item.qty,
-            costPrice: item.costPrice,
+            costPrice: 0,
             sellPrice: item.sellPrice,
             priceCode: item.priceCode,
           });
@@ -379,14 +566,14 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
         supplierNote: clampString(supplierNote || 'Shop Restock Intake', 200),
         itemCount: batchItems.length,
         totalUnits: draftTotals.units,
-        totalCostAmount: clampPositiveNumber(draftTotals.totalCost),
+        totalCostAmount: 0,
         items: batchItems.slice(0, 50),
         recordedByEmail: clampString(userEmail || 'owner@asfitelecom', 160),
         occurredAt,
         createdAt: serverTimestamp(),
       });
 
-      if (logExpense && draftTotals.totalCost > 0) {
+      if (isBootstrappedOwner && logExpense && draftTotals.totalCost > 0) {
         const txRef = doc(collection(db, 'transactions'));
         batch.set(txRef, {
           type: 'expense',
@@ -557,7 +744,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('intake')}
-            className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer ${
+            className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'intake'
                 ? 'bg-white text-[#0B1F3A] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -565,15 +752,25 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
           >
             <PackagePlus className="w-3.5 h-3.5" />
             <span>
-              {lang === 'bn'
-                ? `রিস্টক এন্ট্রি (${draftItems.length})`
-                : `Restock Intake (${draftItems.length})`}
+              {lang === 'bn' ? `রিস্টক (${draftItems.length})` : `Restock (${draftItems.length})`}
             </span>
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('quickedit')}
+            className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'quickedit'
+                ? 'bg-white text-[#0B1F3A] shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>{lang === 'bn' ? 'দ্রুত এডিট' : 'Quick Edit'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab('stickers')}
-            className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer ${
+            className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'stickers'
                 ? 'bg-white text-[#0B1F3A] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -582,14 +779,14 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
             <Barcode className="w-3.5 h-3.5" />
             <span>
               {lang === 'bn'
-                ? `স্টিকার ও PDF (${totalStickersCount})`
-                : `Stickers & PDF (${totalStickersCount})`}
+                ? `স্টিকার (${totalStickersCount})`
+                : `Stickers (${totalStickersCount})`}
             </span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('history')}
-            className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer ${
+            className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'history'
                 ? 'bg-white text-[#0B1F3A] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -598,8 +795,8 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
             <History className="w-3.5 h-3.5" />
             <span>
               {lang === 'bn'
-                ? `পূর্বের ব্যাচ (${restockBatches.length})`
-                : `Restock History (${restockBatches.length})`}
+                ? `ইতিহাস (${restockBatches.length})`
+                : `History (${restockBatches.length})`}
             </span>
           </button>
         </div>
@@ -610,34 +807,45 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
         <div className="space-y-6">
           <form
             onSubmit={handleAddToDraft}
-            className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
+            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemMode('new');
+                      setExistingId('');
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                      itemMode === 'new'
+                        ? 'bg-[#0B1F3A] text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'নতুন পণ্য' : 'New Product'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setItemMode('existing')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                      itemMode === 'existing'
+                        ? 'bg-[#0B1F3A] text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'পুরনো স্টক' : 'Restock Existing'}
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    setItemMode('new');
-                    setExistingId('');
-                  }}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    itemMode === 'new'
-                      ? 'bg-[#0B1F3A] text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  onClick={() => setCameraOpen(true)}
+                  className="btn-tactile min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {lang === 'bn' ? 'নতুন পণ্য যোগ করুন' : 'New Product'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setItemMode('existing')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    itemMode === 'existing'
-                      ? 'bg-[#0B1F3A] text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {lang === 'bn' ? 'পুরনো পণ্যের স্টক বাড়ান' : 'Restock Existing Product'}
+                  <ScanLine className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'স্ক্যান করে রিস্টক' : 'Scan to Restock'}</span>
                 </button>
               </div>
 
@@ -862,22 +1070,28 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
             </div>
 
             {/* Pricing & Quantity Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {lang === 'bn' ? 'ক্রয় মূল্য (৳ Bought)' : 'Cost Price Bought (৳)'}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={10000000}
-                  required
-                  value={costPrice}
-                  onChange={(e) => setCostPrice(e.target.value)}
-                  placeholder="450"
-                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
-                />
-              </div>
+            <div
+              className={`grid grid-cols-1 gap-3 pt-2 border-t border-slate-100 ${
+                isBootstrappedOwner ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+              }`}
+            >
+              {isBootstrappedOwner && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'ক্রয় মূল্য (৳ মালিক)' : 'Cost Price (৳ Owner)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000000}
+                    required
+                    value={costPrice}
+                    onChange={(e) => setCostPrice(e.target.value)}
+                    placeholder="450"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -891,7 +1105,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                   value={sellPrice}
                   onChange={(e) => setSellPrice(e.target.value)}
                   placeholder="750"
-                  className="w-full px-3 py-2 text-sm font-mono-num font-bold border border-slate-300 rounded-lg"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono-num font-bold border border-slate-300 rounded-lg"
                 />
               </div>
 
@@ -900,20 +1114,21 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                   {lang === 'bn' ? 'ক্রয়ের পরিমাণ (স্টক) *' : 'Stock Qty Bought (pcs) *'}
                 </label>
                 <input
+                  ref={qtyInputRef}
                   type="number"
                   min={1}
                   max={10000}
                   required
                   value={qty}
                   onChange={(e) => setQty(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono-num font-bold border border-slate-300 rounded-lg"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono-num font-bold border border-slate-300 rounded-lg"
                 />
               </div>
 
               <div className="flex flex-col justify-end">
                 <button
                   type="submit"
-                  className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 bg-[#EAB308] text-[#0B1F3A] text-sm font-bold rounded-lg hover:bg-[#CA8A04] cursor-pointer"
+                  className="btn-tactile w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-4 bg-[#EAB308] text-[#0B1F3A] text-sm font-bold rounded-lg hover:bg-[#CA8A04] whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{lang === 'bn' ? 'ব্যাচে যোগ করুন' : 'Add to Batch'}</span>
@@ -923,18 +1138,22 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
 
             {liveSellNum > 0 && (
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2">
-                <span>
-                  {lang === 'bn' ? 'প্রতি পিসে লাভ:' : 'Unit Margin:'}{' '}
-                  <strong
-                    className={`font-mono-num ${
-                      liveSellNum - liveCostNum >= 0 ? 'text-emerald-700' : 'text-red-600'
-                    }`}
-                  >
-                    {liveSellNum - liveCostNum >= 0 ? '+' : ''}
-                    {formatBDT(liveSellNum - liveCostNum)}
-                  </strong>
-                </span>
-                <span aria-hidden="true">·</span>
+                {isBootstrappedOwner && (
+                  <>
+                    <span>
+                      {lang === 'bn' ? 'প্রতি পিসে লাভ:' : 'Unit Margin:'}{' '}
+                      <strong
+                        className={`font-mono-num ${
+                          liveSellNum - liveCostNum >= 0 ? 'text-emerald-700' : 'text-red-600'
+                        }`}
+                      >
+                        {liveSellNum - liveCostNum >= 0 ? '+' : ''}
+                        {formatBDT(liveSellNum - liveCostNum)}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <span>
                   {lang === 'bn' ? 'স্টিকার কোড:' : 'Sticker Cipher:'}{' '}
                   <strong className="font-mono-num text-[#0B1F3A]">{liveCipher}</strong>
@@ -944,13 +1163,17 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                     </span>
                   )}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {lang === 'bn' ? 'মোট ক্রয় খরচ:' : 'Line Cost:'}{' '}
-                  <strong className="font-mono-num text-[#0B1F3A]">
-                    {formatBDT(liveCostNum * liveQtyNum)}
-                  </strong>
-                </span>
+                {isBootstrappedOwner && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {lang === 'bn' ? 'মোট ক্রয় খরচ:' : 'Line Cost:'}{' '}
+                      <strong className="font-mono-num text-[#0B1F3A]">
+                        {formatBDT(liveCostNum * liveQtyNum)}
+                      </strong>
+                    </span>
+                  </>
+                )}
               </div>
             )}
 
@@ -977,11 +1200,16 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                 <p className="text-xs text-slate-500">
                   {draftItems.length}{' '}
                   {lang === 'bn' ? 'আইটেম · মোট' : 'items ·'}{' '}
-                  <span className="font-mono-num font-semibold">{draftTotals.units} pcs</span> ·{' '}
-                  {lang === 'bn' ? 'ক্রয় মূল্য:' : 'Total Cost:'}{' '}
-                  <span className="font-mono-num font-semibold text-[#0B1F3A]">
-                    {formatBDT(draftTotals.totalCost)}
-                  </span>
+                  <span className="font-mono-num font-semibold">{draftTotals.units} pcs</span>
+                  {isBootstrappedOwner && (
+                    <>
+                      {' · '}
+                      {lang === 'bn' ? 'ক্রয় মূল্য:' : 'Total Cost:'}{' '}
+                      <span className="font-mono-num font-semibold text-[#0B1F3A]">
+                        {formatBDT(draftTotals.totalCost)}
+                      </span>
+                    </>
+                  )}
                 </p>
               </div>
               {draftItems.length > 0 && (
@@ -1009,10 +1237,14 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                       <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                         <th className="py-3 px-4">{lang === 'bn' ? 'পণ্য' : 'Product'}</th>
                         <th className="py-3 px-4">SKU / Code</th>
-                        <th className="py-3 px-4 text-right">{lang === 'bn' ? 'ক্রয়' : 'Cost'}</th>
+                        {isBootstrappedOwner && (
+                          <th className="py-3 px-4 text-right">{lang === 'bn' ? 'ক্রয়' : 'Cost'}</th>
+                        )}
                         <th className="py-3 px-4 text-right">{lang === 'bn' ? 'বিক্রয়' : 'Sell'}</th>
                         <th className="py-3 px-4 text-center">{lang === 'bn' ? 'সংখ্যা' : 'Qty'}</th>
-                        <th className="py-3 px-4 text-right">{lang === 'bn' ? 'মোট খরচ' : 'Line Cost'}</th>
+                        {isBootstrappedOwner && (
+                          <th className="py-3 px-4 text-right">{lang === 'bn' ? 'মোট খরচ' : 'Line Cost'}</th>
+                        )}
                         <th className="py-3 px-4 text-right"></th>
                       </tr>
                     </thead>
@@ -1057,9 +1289,11 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                               <span className="text-slate-400 mx-1">·</span>
                               <span className="text-slate-600">{row.sku}</span>
                             </td>
-                            <td className="py-3 px-4 text-right font-mono-num text-slate-600">
-                              {formatBDT(row.costPrice)}
-                            </td>
+                            {isBootstrappedOwner && (
+                              <td className="py-3 px-4 text-right font-mono-num text-slate-600">
+                                {formatBDT(row.costPrice)}
+                              </td>
+                            )}
                             <td className="py-3 px-4 text-right font-mono-num font-bold text-[#0B1F3A]">
                               {formatBDT(row.sellPrice)}
                             </td>
@@ -1080,9 +1314,11 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                                 className="w-16 text-center px-2 py-1 text-xs font-mono-num font-bold border border-slate-300 rounded"
                               />
                             </td>
-                            <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900">
-                              {formatBDT(row.costPrice * row.qty)}
-                            </td>
+                            {isBootstrappedOwner && (
+                              <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900">
+                                {formatBDT(row.costPrice * row.qty)}
+                              </td>
+                            )}
                             <td className="py-3 px-4 text-right">
                               <button
                                 type="button"
@@ -1105,7 +1341,7 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                 </div>
 
                 {/* Batch Commit Controls */}
-                <div className="p-5 bg-slate-50 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-3 flex-1">
                     <input
                       type="text"
@@ -1125,26 +1361,28 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                       onChange={(e) => setOccurredAt(e.target.value)}
                       className="px-3 py-2 text-xs font-mono-num bg-white border border-slate-300 rounded-lg"
                     />
-                    <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={logExpense}
-                        onChange={(e) => setLogExpense(e.target.checked)}
-                        className="rounded border-slate-300"
-                      />
-                      <span>
-                        {lang === 'bn'
-                          ? `ক্রয় খরচ (${formatBDT(draftTotals.totalCost)}) খরচের খাতায় যোগ করুন`
-                          : `Record ${formatBDT(draftTotals.totalCost)} in Shop Expenses`}
-                      </span>
-                    </label>
+                    {isBootstrappedOwner && (
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={logExpense}
+                          onChange={(e) => setLogExpense(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>
+                          {lang === 'bn'
+                            ? `ক্রয় খরচ (${formatBDT(draftTotals.totalCost)}) খরচের খাতায় যোগ করুন`
+                            : `Record ${formatBDT(draftTotals.totalCost)} in Shop Expenses`}
+                        </span>
+                      </label>
+                    )}
                   </div>
 
                   <button
                     type="button"
                     disabled={savingBatch}
                     onClick={() => void handleSaveRestockBatch()}
-                    className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="btn-tactile min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4 text-[#EAB308]" />
                     <span>
@@ -1161,6 +1399,182 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2: QUICK EDIT STOCK & PRICE TABLE */}
+      {subTab === 'quickedit' && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="p-3.5 sm:p-4 border-b border-slate-200 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder={
+                  lang === 'bn'
+                    ? 'নাম, SKU বা কোড (BC5) দিয়ে খুঁজুন...'
+                    : 'Search name, SKU, or cipher (e.g. BC5)...'
+                }
+                className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              className="btn-tactile min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+              <span>{lang === 'bn' ? 'স্ক্যান' : 'Scan'}</span>
+            </button>
+          </div>
+
+          {filteredQuickProducts.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-500">
+              {lang === 'bn' ? 'কোনো পণ্য পাওয়া যায়নি।' : 'No matching products found.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {filteredQuickProducts.map((prod) => {
+                const ownerCostVal = productCostsMap[prod.id] ?? 0;
+                const rowEdit = quickEdits[prod.id] || {
+                  stock: String(prod.stock),
+                  price: String(prod.price),
+                  cost: String(ownerCostVal),
+                };
+                const isDirty = Boolean(quickEdits[prod.id]);
+                const isSavingRow = savingQuickId === prod.id;
+                const isSavedRow = savedQuickId === prod.id;
+
+                const updateField = (field: 'stock' | 'price' | 'cost', value: string) => {
+                  setQuickEdits((prev) => ({
+                    ...prev,
+                    [prod.id]: {
+                      stock: prev[prod.id]?.stock ?? String(prod.stock),
+                      price: prev[prod.id]?.price ?? String(prod.price),
+                      cost: prev[prod.id]?.cost ?? String(ownerCostVal),
+                      [field]: value,
+                    },
+                  }));
+                };
+
+                const adjustStockDelta = (delta: number) => {
+                  const currentNum = Number(rowEdit.stock) || 0;
+                  updateField('stock', String(Math.max(0, Math.round(currentNum + delta))));
+                };
+
+                return (
+                  <div
+                    key={prod.id}
+                    className="p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {lang === 'bn' ? prod.nameBn : prod.nameEn}
+                      </p>
+                      <p className="text-xs font-mono-num text-slate-500">
+                        <span className="font-bold text-[#0B1F3A]">
+                          {getEffectivePriceCode(prod)}
+                        </span>{' '}
+                        · {getEffectiveProductSku(prod)}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+                      {/* Stock Stepper + Input */}
+                      <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
+                        <button
+                          type="button"
+                          onClick={() => adjustStockDelta(-1)}
+                          aria-label="Decrease stock"
+                          className="min-w-[38px] min-h-[42px] sm:min-h-[34px] flex items-center justify-center hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1000000}
+                          value={rowEdit.stock}
+                          onChange={(e) => updateField('stock', e.target.value)}
+                          aria-label="Stock"
+                          className="w-14 min-h-[42px] sm:min-h-[34px] text-center text-xs font-mono-num font-bold text-[#0B1F3A] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => adjustStockDelta(1)}
+                          aria-label="Increase stock"
+                          className="min-w-[38px] min-h-[42px] sm:min-h-[34px] flex items-center justify-center hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Default Sell Price */}
+                      <div className="flex items-center gap-1">
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          {lang === 'bn' ? 'বিক্রয় ৳' : 'Sell ৳'}
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10000000}
+                          value={rowEdit.price}
+                          onChange={(e) => updateField('price', e.target.value)}
+                          aria-label="Default sell price"
+                          className="w-20 min-h-[42px] sm:min-h-[34px] px-2 text-right text-xs font-mono-num font-bold border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+
+                      {/* Owner-Only Cost Price */}
+                      {isBootstrappedOwner && (
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {lang === 'bn' ? 'ক্রয় ৳' : 'Cost ৳'}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10000000}
+                            value={rowEdit.cost}
+                            onChange={(e) => updateField('cost', e.target.value)}
+                            aria-label="Owner cost price"
+                            className="w-20 min-h-[42px] sm:min-h-[34px] px-2 text-right text-xs font-mono-num border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={!isDirty || isSavingRow}
+                        onClick={() => void handleQuickSaveRow(prod)}
+                        className={`btn-tactile min-h-[42px] sm:min-h-[34px] inline-flex items-center gap-1 px-3 text-xs font-bold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          isSavedRow
+                            ? 'bg-emerald-600 text-white'
+                            : isDirty
+                            ? 'bg-[#0B1F3A] text-white hover:bg-[#132B4D]'
+                            : 'bg-slate-100 text-slate-400 cursor-default'
+                        }`}
+                      >
+                        {isSavedRow ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'সেভ' : 'Saved'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Save className="w-3.5 h-3.5" />
+                            <span>{isSavingRow ? '...' : lang === 'bn' ? 'সেভ' : 'Save'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1483,9 +1897,11 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-sm font-bold font-mono-num text-[#0B1F3A]">
-                      {formatBDT(batch.totalCostAmount)}
-                    </span>
+                    {isBootstrappedOwner && batch.totalCostAmount > 0 && (
+                      <span className="text-sm font-bold font-mono-num text-[#0B1F3A]">
+                        {formatBDT(batch.totalCostAmount)}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleReprintBatch(batch)}
@@ -1501,6 +1917,14 @@ export const RestockStickersTab: React.FC<RestockStickersTabProps> = ({
           )}
         </div>
       )}
+
+      {/* Camera Barcode Scanner for Scan-to-Restock & Quick Edit Search */}
+      <BarcodeCameraModal
+        open={cameraOpen}
+        lang={lang}
+        onClose={() => setCameraOpen(false)}
+        onDetected={(code) => handleBarcodeMatch(code)}
+      />
     </div>
   );
 };

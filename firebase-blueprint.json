@@ -298,6 +298,35 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["batchCode", "supplierNote", "itemCount", "totalUnits", "totalCostAmount", "items", "recordedByEmail", "occurredAt", "createdAt"]
+    },
+    "ProductCost": {
+      "title": "ProductCost",
+      "description": "Owner-only wholesale unit cost price isolated from public catalog and staff",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "costPrice": { "type": "number" },
+        "lastUpdatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "costPrice", "lastUpdatedByEmail", "updatedAt"]
+    },
+    "SaleProfitLog": {
+      "title": "SaleProfitLog",
+      "description": "Write-only for staff and read/write for owner per-sale item and profit audit log",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^(|[a-zA-Z0-9_\\-]+)$" },
+        "occurredAt": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "totalSellAmount": { "type": "number" },
+        "recordedByRole": { "type": "string", "enum": ["owner", "staff"] },
+        "recordedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "hasCostSnapshot": { "type": "boolean" },
+        "totalCostAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "occurredAt", "items", "totalSellAmount", "recordedByRole", "recordedByEmail", "hasCostSnapshot", "totalCostAmount", "createdAt"]
     }
   },
   "firestore": {
@@ -364,6 +393,14 @@
     "/restockBatches/{batchId}": {
       "schema": { "$ref": "#/entities/RestockBatch" },
       "description": "Staff/owner-only immutable restock purchase and barcode label batch history"
+    },
+    "/productCosts/{productId}": {
+      "schema": { "$ref": "#/entities/ProductCost" },
+      "description": "Owner-only secret wholesale unit cost price per product"
+    },
+    "/saleProfitLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SaleProfitLog" },
+      "description": "Staff create-only / owner read-write itemized sale profit log"
     }
   }
 }

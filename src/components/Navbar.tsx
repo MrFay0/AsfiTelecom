@@ -126,21 +126,21 @@ export const Navbar: React.FC<NavbarProps> = ({
   if (view === 'owner') {
     return (
       <header className="sticky top-0 z-40 bg-[#0B1F3A] text-white border-b border-[#132B4D]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-13 lg:h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => onNavigatePage('home')}
-            className="text-lg sm:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer hover:text-[#EAB308] transition-colors"
+            className="text-sm sm:text-lg lg:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer hover:text-[#EAB308] transition-colors"
           >
             {brandName} · <span className="text-[#EAB308]">{copy.navOwner}</span>
           </button>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 p-1 bg-[#132B4D] rounded-lg">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-0.5 p-0.5 sm:p-1 bg-[#132B4D] rounded-lg">
               <button
                 type="button"
                 onClick={() => onToggleLang('bn')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                className={`px-2 py-1 text-[11px] sm:text-xs font-semibold rounded whitespace-nowrap shrink-0 cursor-pointer ${
                   lang === 'bn' ? 'bg-[#EAB308] text-[#0B1F3A]' : 'text-slate-300'
                 }`}
               >
@@ -149,7 +149,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleLang('en')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                className={`px-2 py-1 text-[11px] sm:text-xs font-semibold rounded whitespace-nowrap shrink-0 cursor-pointer ${
                   lang === 'en' ? 'bg-[#EAB308] text-[#0B1F3A]' : 'text-slate-300'
                 }`}
               >
@@ -159,10 +159,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => onNavigatePage('home')}
-              className="btn-tactile inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#0B1F3A] bg-[#EAB308] rounded-lg hover:bg-[#CA8A04] whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#0B1F3A] bg-[#EAB308] rounded-lg hover:bg-[#CA8A04] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>{copy.backToShop}</span>
+              <span className="hidden sm:inline">{copy.backToShop}</span>
             </button>
           </div>
         </div>

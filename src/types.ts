@@ -318,6 +318,36 @@ export interface OfflineSaleLine {
   unitPrice: number;
 }
 
+export interface ProductCost {
+  id: string;
+  productId: string;
+  costPrice: number;
+  lastUpdatedByEmail: string;
+  updatedAt?: Timestamp | Date;
+}
+
+export interface SaleProfitLogItem {
+  productId: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unitSellPrice: number;
+  unitCostSnapshot: number;
+}
+
+export interface SaleProfitLog {
+  id: string;
+  transactionId: string;
+  occurredAt: string;
+  items: SaleProfitLogItem[];
+  totalSellAmount: number;
+  recordedByRole: 'owner' | 'staff';
+  recordedByEmail: string;
+  hasCostSnapshot: boolean;
+  totalCostAmount: number;
+  createdAt?: Timestamp | Date;
+}
+
 export interface OfflineSaleRecord {
   offlineRef: string;
   occurredAt: string;
@@ -331,6 +361,8 @@ export interface OfflineSaleRecord {
   customerName: string;
   phone: string;
   notes: string;
+  recordedByRole?: 'owner' | 'staff';
+  recordedByEmail?: string;
   synced: boolean;
 }
 

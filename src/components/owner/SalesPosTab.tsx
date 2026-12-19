@@ -6,6 +6,8 @@ import {
   Check,
   CloudOff,
   Copy,
+  Eye,
+  EyeOff,
   MessageCircle,
   Minus,
   Plus,
@@ -46,6 +48,7 @@ import {
   type OfflineSaleRecord,
   type PaymentMethod,
   type Product,
+  type SaleProfitLogItem,
   type Transaction,
 } from '../../types';
 import { BarcodeCameraModal, playScannerBeep } from './BarcodeCameraModal';
@@ -63,6 +66,11 @@ interface SalesPosTabProps {
   lang: Language;
   products: Product[];
   transactions: Transaction[];
+  isBootstrappedOwner: boolean;
+  userEmail: string;
+  productCostsMap: Record<string, number>;
+  hideProfit: boolean;
+  onToggleHideProfit: () => void;
   onChanged: () => void;
   onDeleteTransaction: (txId: string) => void;
 }
@@ -71,10 +79,16 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
   lang,
   products,
   transactions,
+  isBootstrappedOwner,
+  userEmail,
+  productCostsMap,
+  hideProfit,
+  onToggleHideProfit,
   onChanged,
   onDeleteTransaction,
 }) => {
   const copy = t(lang);
+  const counterFormRef = useRef<HTMLFormElement | null>(null);
   const [posMode, setPosMode] = useState<'counter' | 'manual'>('counter');
 
   // Online/Offline & Queue state
@@ -186,8 +200,10 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
           });
         }
 
+        let createdTxId = '';
         if (sale.paidAmount > 0) {
           const txRef = doc(collection(db, 'transactions'));
+          createdTxId = txRef.id;
           batch.set(txRef, {
             type: 'sale',
             category: 'pos_barcode',
@@ -202,6 +218,41 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
               300
             ),
             occurredAt: sale.occurredAt,
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        if (sale.items.length > 0) {
+          const profitRef = doc(collection(db, 'saleProfitLogs'));
+          let totalCost = 0;
+          const profitItems: SaleProfitLogItem[] = sale.items.slice(0, 40).map((line) => {
+            const unitCost = isBootstrappedOwner
+              ? clampPositiveNumber(productCostsMap[line.productId] ?? 0)
+              : -1;
+            if (isBootstrappedOwner && unitCost >= 0) {
+              totalCost += unitCost * Math.max(0, line.qty);
+            }
+            return {
+              productId: line.productId,
+              sku: clampString(line.sku, 32),
+              name: clampString(line.name, 140),
+              qty: Math.max(1, Math.min(10000, Math.round(line.qty))),
+              unitSellPrice: clampPositiveNumber(line.unitPrice),
+              unitCostSnapshot: unitCost,
+            };
+          });
+          batch.set(profitRef, {
+            transactionId: createdTxId,
+            occurredAt: sale.occurredAt,
+            items: profitItems,
+            totalSellAmount: clampPositiveNumber(sale.totalAmount),
+            recordedByRole: isBootstrappedOwner ? 'owner' : 'staff',
+            recordedByEmail: clampString(
+              sale.recordedByEmail || userEmail || 'staff@asfitelecom',
+              160
+            ),
+            hasCostSnapshot: isBootstrappedOwner,
+            totalCostAmount: isBootstrappedOwner ? clampPositiveNumber(totalCost) : 0,
             createdAt: serverTimestamp(),
           });
         }
@@ -239,7 +290,7 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
     } finally {
       setSyncingQueue(false);
     }
-  }, [offlineQueue, lang, onChanged]);
+  }, [offlineQueue, lang, onChanged, isBootstrappedOwner, productCostsMap, userEmail]);
 
   // Network listeners + automatic background queue sync on reconnect
   useEffect(() => {
@@ -460,6 +511,17 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
     [posCart]
   );
 
+  const ownerCartCostTotal = useMemo(() => {
+    if (!isBootstrappedOwner) return 0;
+    return posCart.reduce(
+      (sum, item) => sum + clampPositiveNumber(productCostsMap[item.product.id] ?? 0) * item.qty,
+      0
+    );
+  }, [isBootstrappedOwner, posCart, productCostsMap]);
+
+  const ownerCartMargin = cartSubtotal - ownerCartCostTotal;
+  const totalCartUnits = useMemo(() => posCart.reduce((s, c) => s + c.qty, 0), [posCart]);
+
   const numericTotal =
     posMode === 'counter'
       ? clampPositiveNumber(cartSubtotal)
@@ -603,6 +665,8 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
         customerName: cleanCustomer || (lang === 'bn' ? 'নগদ ক্রেতা' : 'Walk-in Customer'),
         phone: cleanPhone,
         notes: cleanNotes,
+        recordedByRole: isBootstrappedOwner ? 'owner' : 'staff',
+        recordedByEmail: clampString(userEmail || 'staff@asfitelecom', 160),
         synced: false,
       };
       setOfflineQueue((prev) => [record, ...prev]);
@@ -614,6 +678,7 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
     try {
       const batch = writeBatch(db);
       let createdDueId = '';
+      let createdTxId = '';
 
       if (remainingDue > 0) {
         const dueRef = doc(collection(db, 'dues'));
@@ -633,6 +698,7 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
 
       if (numericPaid > 0) {
         const txRef = doc(collection(db, 'transactions'));
+        createdTxId = txRef.id;
         batch.set(txRef, {
           type: 'sale',
           category: 'pos_barcode',
@@ -647,6 +713,37 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
           createdAt: serverTimestamp(),
         });
       }
+
+      // Atomic owner-only profit audit log (write-only for staff)
+      const profitRef = doc(collection(db, 'saleProfitLogs'));
+      let totalCost = 0;
+      const profitItems: SaleProfitLogItem[] = posCart.slice(0, 40).map((item) => {
+        const unitCost = isBootstrappedOwner
+          ? clampPositiveNumber(productCostsMap[item.product.id] ?? 0)
+          : -1;
+        if (isBootstrappedOwner && unitCost >= 0) {
+          totalCost += unitCost * Math.max(0, item.qty);
+        }
+        return {
+          productId: item.product.id,
+          sku: clampString(item.sku, 32),
+          name: clampString(lang === 'bn' ? item.product.nameBn : item.product.nameEn, 140),
+          qty: Math.max(1, Math.min(10000, Math.round(item.qty))),
+          unitSellPrice: clampPositiveNumber(item.unitPrice),
+          unitCostSnapshot: unitCost,
+        };
+      });
+      batch.set(profitRef, {
+        transactionId: createdTxId,
+        occurredAt,
+        items: profitItems,
+        totalSellAmount: numericTotal,
+        recordedByRole: isBootstrappedOwner ? 'owner' : 'staff',
+        recordedByEmail: clampString(userEmail || 'staff@asfitelecom', 160),
+        hasCostSnapshot: isBootstrappedOwner,
+        totalCostAmount: isBootstrappedOwner ? clampPositiveNumber(totalCost) : 0,
+        createdAt: serverTimestamp(),
+      });
 
       for (const item of posCart) {
         if (!item.product.isPreviewOnly) {
@@ -676,12 +773,14 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
           customerName: cleanCustomer || (lang === 'bn' ? 'নগদ ক্রেতা' : 'Walk-in Customer'),
           phone: cleanPhone,
           notes: cleanNotes,
+          recordedByRole: isBootstrappedOwner ? 'owner' : 'staff',
+          recordedByEmail: clampString(userEmail || 'staff@asfitelecom', 160),
           synced: false,
         };
         setOfflineQueue((prev) => [record, ...prev]);
         finalizeLocalSuccess(true);
       } else {
-        handleFirestoreError(error, OperationType.WRITE, 'transactions/dues/products');
+        handleFirestoreError(error, OperationType.WRITE, 'transactions/dues/products/saleProfitLogs');
       }
     } finally {
       setSaving(false);
@@ -764,8 +863,10 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
         });
       }
 
+      let createdTxId = '';
       if (numericPaid > 0) {
         const txRef = doc(collection(db, 'transactions'));
+        createdTxId = txRef.id;
         const txMethod: PaymentMethod = method;
         batch.set(txRef, {
           type: entryType,
@@ -781,6 +882,38 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
           dueId: createdDueId,
           notes: cleanNotes,
           occurredAt,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      if (entryType === 'sale') {
+        const profitRef = doc(collection(db, 'saleProfitLogs'));
+        const safeQty = Math.max(1, Math.min(10000, Math.round(qty)));
+        const unitSell = clampPositiveNumber(numericTotal / safeQty);
+        const unitCost = isBootstrappedOwner
+          ? selectedManualProduct
+            ? clampPositiveNumber(productCostsMap[selectedManualProduct.id] ?? 0)
+            : 0
+          : -1;
+        batch.set(profitRef, {
+          transactionId: createdTxId,
+          occurredAt,
+          items: [
+            {
+              productId: selectedManualProduct ? selectedManualProduct.id : 'custom',
+              sku: selectedManualProduct ? clampString(getEffectiveProductSku(selectedManualProduct), 32) : 'CUSTOM',
+              name: clampString(cleanTitle, 140),
+              qty: safeQty,
+              unitSellPrice: unitSell,
+              unitCostSnapshot: unitCost,
+            },
+          ],
+          totalSellAmount: numericTotal,
+          recordedByRole: isBootstrappedOwner ? 'owner' : 'staff',
+          recordedByEmail: clampString(userEmail || 'staff@asfitelecom', 160),
+          hasCostSnapshot: isBootstrappedOwner,
+          totalCostAmount:
+            isBootstrappedOwner && unitCost >= 0 ? clampPositiveNumber(unitCost * safeQty) : 0,
           createdAt: serverTimestamp(),
         });
       }
@@ -905,19 +1038,19 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
 
       {/* MODE 1: BARCODE SCANNER COUNTER POS */}
       {posMode === 'counter' && (
-        <div className="space-y-5">
+        <div className={`space-y-4 sm:space-y-5 ${posCart.length > 0 ? 'pb-16 lg:pb-0' : ''}`}>
           {/* Scanner Bar */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <ScanLine className="w-5 h-5 text-[#0B1F3A]" />
-                <div>
-                  <h2 className="text-base font-bold text-[#0B1F3A]">
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <ScanLine className="w-5 h-5 text-[#0B1F3A] shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-[#0B1F3A] truncate">
                     {lang === 'bn'
-                      ? 'অফলাইন বারকোড স্ক্যানার কাউন্টার'
-                      : 'Shop Counter Barcode Scanner'}
+                      ? 'বারকোড স্ক্যানার কাউন্টার'
+                      : 'Counter Barcode Scanner'}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[11px] sm:text-xs text-slate-500 hidden sm:block">
                     {lang === 'bn'
                       ? 'USB/ব্লুটুথ স্ক্যানার দিয়ে স্ক্যান করুন, ক্যামেরা খুলুন অথবা SKU / ৩-অক্ষরের প্রাইস কোড (BC5) লিখুন।'
                       : 'Scan with USB/Bluetooth gun anytime, open camera, or type SKU / 3-char cipher (e.g. BC5).'}
@@ -925,11 +1058,11 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setScannerArmed((v) => !v)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer ${
+                  className={`hidden sm:inline-flex px-3 py-2 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer ${
                     scannerArmed
                       ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
                       : 'bg-white text-slate-600 border-slate-300'
@@ -946,10 +1079,10 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setCameraOpen(true)}
-                  className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] cursor-pointer"
+                  className="btn-tactile min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>{lang === 'bn' ? 'ক্যামেরা স্ক্যান' : 'Scan with Camera'}</span>
+                  <span>{lang === 'bn' ? 'ক্যামেরা স্ক্যান' : 'Scan'}</span>
                 </button>
               </div>
             </div>
@@ -962,7 +1095,7 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
               className="flex gap-2"
             >
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   ref={scanInputRef}
                   type="text"
@@ -970,17 +1103,17 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                   onChange={(e) => setScanInput(e.target.value)}
                   placeholder={
                     lang === 'bn'
-                      ? 'বারকোড স্ক্যান করুন বা লিখুন (যেমন AT-330650, BC5, চার্জার)...'
-                      : 'Scan barcode or search SKU / Cipher / Product name...'
+                      ? 'SKU, কোড (BC5) বা নাম লিখুন...'
+                      : 'Scan barcode or search SKU / Cipher / name...'
                   }
-                  className="w-full pl-10 pr-4 py-2.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308]"
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308]"
                 />
               </div>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] cursor-pointer"
+                className="min-h-[44px] px-4 sm:px-5 py-2 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {lang === 'bn' ? 'যোগ করুন' : 'Find / Add'}
+                {lang === 'bn' ? 'যোগ' : 'Add'}
               </button>
             </form>
 
@@ -1075,27 +1208,41 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
 
           {/* Active Multi-Item Counter Cart + Payment Form */}
           <form
+            ref={counterFormRef}
             onSubmit={handleSubmitCounterSale}
-            className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
+            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4 sm:space-y-5"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-[#0B1F3A] inline-flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-[#EAB308]" />
                 <span>
                   {lang === 'bn'
-                    ? `বর্তমান বিল (${posCart.reduce((s, c) => s + c.qty, 0)} টি পণ্য)`
-                    : `Counter Bill (${posCart.reduce((s, c) => s + c.qty, 0)} items)`}
+                    ? `বর্তমান বিল (${totalCartUnits} টি)`
+                    : `Counter Bill (${totalCartUnits} items)`}
                 </span>
               </h3>
-              {posCart.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setPosCart([])}
-                  className="text-xs font-semibold text-red-600 hover:underline cursor-pointer"
-                >
-                  {lang === 'bn' ? 'বিল খালি করুন' : 'Clear Bill'}
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                {isBootstrappedOwner && (
+                  <button
+                    type="button"
+                    onClick={onToggleHideProfit}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                    title={hideProfit ? 'Show cost & margin' : 'Hide cost & margin'}
+                  >
+                    {hideProfit ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>{hideProfit ? (lang === 'bn' ? 'লাভ' : 'Margin') : (lang === 'bn' ? 'লুকান' : 'Hide')}</span>
+                  </button>
+                )}
+                {posCart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPosCart([])}
+                    className="text-xs font-semibold text-red-600 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'খালি করুন' : 'Clear Bill'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {posCart.length === 0 ? (
@@ -1108,10 +1255,16 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
                 {posCart.map((line) => {
                   const thumb = resolveProductImage(line.product.imageUrl);
+                  const ownerUnitCost = isBootstrappedOwner
+                    ? clampPositiveNumber(productCostsMap[line.product.id] ?? 0)
+                    : 0;
+                  const unitMargin = line.unitPrice - ownerUnitCost;
+                  const belowCost = isBootstrappedOwner && ownerUnitCost > 0 && line.unitPrice < ownerUnitCost;
+
                   return (
                     <div
                       key={line.product.id}
-                      className="p-3.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 hover:bg-slate-50"
+                      className="p-3 sm:p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3 hover:bg-slate-50"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="w-10 h-10 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden shrink-0">
@@ -1127,27 +1280,34 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                           <p className="text-sm font-semibold text-slate-900 truncate">
                             {lang === 'bn' ? line.product.nameBn : line.product.nameEn}
                           </p>
-                          <p className="text-xs font-mono-num text-slate-500">
-                            <span className="font-bold text-[#0B1F3A]">{line.priceCode}</span> ·{' '}
-                            {line.sku}
-                            {line.product.costPrice > 0 && (
-                              <span className="text-slate-400">
-                                {' '}
-                                · {lang === 'bn' ? 'ক্রয়' : 'Cost'}: {formatBDT(line.product.costPrice)}
-                              </span>
+                          <p className="text-xs font-mono-num text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                            <span className="font-bold text-[#0B1F3A]">{line.priceCode}</span>
+                            <span>·</span>
+                            <span>{line.sku}</span>
+                            {isBootstrappedOwner && !hideProfit && ownerUnitCost > 0 && (
+                              <>
+                                <span>·</span>
+                                <span className={belowCost ? 'text-red-600 font-semibold' : 'text-emerald-700 font-semibold'}>
+                                  {belowCost
+                                    ? lang === 'bn'
+                                      ? `ক্রয়ের নিচে (${formatBDT(unitMargin)})`
+                                      : `Below cost (${formatBDT(unitMargin)})`
+                                    : `${lang === 'bn' ? 'লাভ' : 'Margin'}: +${formatBDT(unitMargin)}`}
+                                </span>
+                              </>
                             )}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3 shrink-0">
+                      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 sm:gap-3 shrink-0">
                         {/* Editable Final Unit Selling Price */}
                         <div className="flex items-center gap-1.5">
                           <label
                             htmlFor={`pos-price-${line.product.id}`}
                             className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
                           >
-                            {lang === 'bn' ? 'বিক্রয় দর ৳' : 'Sell ৳'}
+                            {lang === 'bn' ? 'বিক্রয় ৳' : 'Sell ৳'}
                           </label>
                           <input
                             id={`pos-price-${line.product.id}`}
@@ -1180,7 +1340,9 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                               );
                             }}
                             placeholder="0"
-                            className="w-24 px-2.5 py-1 text-right text-xs font-mono-num font-bold text-[#0B1F3A] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308]"
+                            className={`w-24 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-right text-sm sm:text-xs font-mono-num font-bold text-[#0B1F3A] bg-white border rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EAB308] ${
+                              belowCost && !hideProfit ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                            }`}
                           />
                         </div>
 
@@ -1198,9 +1360,10 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                                   .filter((item) => item.qty > 0)
                               )
                             }
-                            className="p-1.5 hover:bg-slate-100 cursor-pointer"
+                            className="min-w-[40px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center hover:bg-slate-100 cursor-pointer"
+                            aria-label="Decrease quantity"
                           >
-                            <Minus className="w-3.5 h-3.5" />
+                            <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                           <span className="w-8 text-center text-xs font-mono-num font-bold">
                             {line.qty}
@@ -1208,9 +1371,10 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                           <button
                             type="button"
                             onClick={() => addProductToCart(line.product)}
-                            className="p-1.5 hover:bg-slate-100 cursor-pointer"
+                            className="min-w-[40px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center hover:bg-slate-100 cursor-pointer"
+                            aria-label="Increase quantity"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </div>
 
@@ -1226,7 +1390,7 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                             )
                           }
                           aria-label="Remove item"
-                          className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                          className="min-w-[40px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center text-slate-400 hover:text-red-600 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1235,10 +1399,23 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
                   );
                 })}
 
-                <div className="px-4 py-3 bg-slate-50 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600">
-                    {lang === 'bn' ? 'সর্বমোট বিল' : 'Total Payable'}
-                  </span>
+                <div className="px-4 py-3 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-slate-600">
+                      {lang === 'bn' ? 'সর্বমোট বিল' : 'Total Payable'}
+                    </span>
+                    {isBootstrappedOwner && !hideProfit && (
+                      <span
+                        className={`text-xs font-mono-num font-bold ${
+                          ownerCartMargin >= 0 ? 'text-emerald-700' : 'text-red-600'
+                        }`}
+                      >
+                        ({lang === 'bn' ? 'আনুমানিক লাভ' : 'Est. Profit'}:{' '}
+                        {ownerCartMargin >= 0 ? '+' : ''}
+                        {formatBDT(ownerCartMargin)})
+                      </span>
+                    )}
+                  </div>
                   <span className="text-lg font-mono-num font-bold text-[#0B1F3A]">
                     {formatBDT(numericTotal)}
                   </span>
@@ -1869,6 +2046,38 @@ export const SalesPosTab: React.FC<SalesPosTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Mobile Sticky Counter Checkout Bar (sits right above bottom nav) */}
+      {posMode === 'counter' && posCart.length > 0 && (
+        <div className="fixed bottom-16 left-0 right-0 z-30 lg:hidden bg-white border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-3 shadow-[0_-4px_12px_rgba(11,31,58,0.08)]">
+          <div className="min-w-0">
+            <p className="text-[11px] text-slate-500 leading-tight">
+              {totalCartUnits} {lang === 'bn' ? 'টি পণ্য' : 'items'}
+            </p>
+            <p className="text-base font-bold font-mono-num text-[#0B1F3A] leading-tight">
+              {formatBDT(numericTotal)}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => counterFormRef.current?.requestSubmit()}
+            className="btn-tactile min-h-[44px] px-4 py-2 bg-[#EAB308] text-[#0B1F3A] text-xs font-bold rounded-lg hover:bg-[#CA8A04] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {saving
+              ? lang === 'bn'
+                ? 'সেভ হচ্ছে...'
+                : 'Saving...'
+              : !isOnline
+              ? lang === 'bn'
+                ? 'অফলাইন সেভ'
+                : 'Save Offline'
+              : lang === 'bn'
+              ? 'বিক্রয় সম্পন্ন'
+              : 'Complete Sale'}
+          </button>
+        </div>
+      )}
 
       {/* Camera Barcode Modal */}
       <BarcodeCameraModal

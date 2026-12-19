@@ -30,6 +30,12 @@ import {
   UserCheck,
   Flame,
   Barcode,
+  Eye,
+  EyeOff,
+  Lock,
+  MoreHorizontal,
+  X,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_OWNER_EMAIL,
@@ -48,6 +54,7 @@ import {
   STARTER_SERVICES,
 } from '../data/catalogAssets';
 import {
+  clampPositiveNumber,
   formatBDT,
   todayIsoDate,
   type AppView,
@@ -59,11 +66,13 @@ import {
   type Order,
   type OwnerTab,
   type Product,
+  type ProductCost,
   type PromoBanner,
   type Recharge,
   type RepairService,
   type RepairTicket,
   type RestockBatch,
+  type SaleProfitLog,
   type StaffInvite,
   type Transaction,
 } from '../types';
@@ -76,6 +85,8 @@ import { FlexiloadTab } from './owner/FlexiloadTab';
 import { CashClosingTab } from './owner/CashClosingTab';
 import { StaffAccessTab } from './owner/StaffAccessTab';
 import { OffersDealsTab } from './owner/OffersDealsTab';
+
+const HIDE_PROFIT_STORAGE_KEY = 'asfi_owner_hide_profit_v1';
 
 interface OwnerDashboardProps {
   lang: Language;
@@ -117,10 +128,44 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [cashClosings, setCashClosings] = useState<CashClosing[]>([]);
   const [restockBatches, setRestockBatches] = useState<RestockBatch[]>([]);
   const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
+  const [productCosts, setProductCosts] = useState<ProductCost[]>([]);
+  const [saleProfitLogs, setSaleProfitLogs] = useState<SaleProfitLog[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [dateRange, setDateRange] = useState<'today' | 'month' | 'all'>('all');
   const [seeding, setSeeding] = useState(false);
+  const [migratingCosts, setMigratingCosts] = useState(false);
+  const [settlingLogs, setSettlingLogs] = useState(false);
   const [hoveredDay, setHoveredDay] = useState<string | null>(null);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [hideProfit, setHideProfit] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(HIDE_PROFIT_STORAGE_KEY);
+      return saved === '0' ? false : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleHideProfit = useCallback(() => {
+    setHideProfit((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(HIDE_PROFIT_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!moreSheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreSheetOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreSheetOpen]);
 
   const isBootstrappedOwner = Boolean(
     user?.emailVerified && user?.email === BOOTSTRAPPED_OWNER_EMAIL
@@ -176,7 +221,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     if (!authReady || !user || !isAdmin) return;
     setLoadingData(true);
     try {
-      const [txSnap, dueSnap, ordSnap, repSnap, recSnap, closeSnap, restockSnap, staffSnap] = await Promise.all([
+      const [
+        txSnap,
+        dueSnap,
+        ordSnap,
+        repSnap,
+        recSnap,
+        closeSnap,
+        restockSnap,
+        staffSnap,
+        costsSnap,
+        profitSnap,
+      ] = await Promise.all([
         getDocs(query(collection(db, 'transactions'), orderBy('createdAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'dues'), orderBy('updatedAt', 'desc'), limit(150))),
         getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))),
@@ -186,6 +242,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         getDocs(query(collection(db, 'restockBatches'), orderBy('createdAt', 'desc'), limit(50))),
         isBootstrappedOwner
           ? getDocs(query(collection(db, 'staffInvites'), orderBy('createdAt', 'desc'), limit(50)))
+          : Promise.resolve(null),
+        isBootstrappedOwner
+          ? getDocs(query(collection(db, 'productCosts'), limit(200)))
+          : Promise.resolve(null),
+        isBootstrappedOwner
+          ? getDocs(query(collection(db, 'saleProfitLogs'), orderBy('createdAt', 'desc'), limit(150)))
           : Promise.resolve(null),
       ]);
 
@@ -212,6 +274,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         );
       } else {
         setStaffInvites([]);
+      }
+      if (costsSnap) {
+        setProductCosts(
+          costsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProductCost, 'id'>) }))
+        );
+      } else {
+        setProductCosts([]);
+      }
+      if (profitSnap) {
+        setSaleProfitLogs(
+          profitSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SaleProfitLog, 'id'>) }))
+        );
+      } else {
+        setSaleProfitLogs([]);
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'owner_collections');
@@ -251,12 +327,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       const batch = writeBatch(db);
       if (products.every((p) => p.isPreviewOnly)) {
         for (const item of STARTER_PRODUCTS) {
-          const { id, ...rest } = item;
+          const { id, costPrice, ...rest } = item;
           batch.set(doc(db, 'products', id), {
             ...rest,
+            costPrice: 0,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          if (isBootstrappedOwner) {
+            batch.set(doc(db, 'productCosts', id), {
+              productId: id,
+              costPrice: clampPositiveNumber(costPrice),
+              lastUpdatedByEmail: user?.email || BOOTSTRAPPED_OWNER_EMAIL,
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       }
       if (services.every((s) => s.isPreviewOnly)) {
@@ -399,6 +484,186 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     [repairs]
   );
 
+  const productCostsMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const row of productCosts) {
+      map[row.productId || row.id] = clampPositiveNumber(row.costPrice);
+    }
+    return map;
+  }, [productCosts]);
+
+  const legacyCostProducts = useMemo(() => {
+    if (!isBootstrappedOwner) return [];
+    return products.filter((p) => !p.isPreviewOnly && p.costPrice > 0);
+  }, [isBootstrappedOwner, products]);
+
+  const handleMigrateLegacyCosts = async () => {
+    if (!isBootstrappedOwner || legacyCostProducts.length === 0) return;
+    setMigratingCosts(true);
+    try {
+      const ownerEmail = user?.email || BOOTSTRAPPED_OWNER_EMAIL;
+      const chunkSize = 150;
+      for (let i = 0; i < legacyCostProducts.length; i += chunkSize) {
+        const chunk = legacyCostProducts.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const prod of chunk) {
+          const preservedCost =
+            productCostsMap[prod.id] !== undefined && productCostsMap[prod.id] > 0
+              ? productCostsMap[prod.id]
+              : clampPositiveNumber(prod.costPrice);
+          batch.set(doc(db, 'productCosts', prod.id), {
+            productId: prod.id,
+            costPrice: preservedCost,
+            lastUpdatedByEmail: ownerEmail,
+            updatedAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'products', prod.id), {
+            costPrice: 0,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      handleRefreshAll();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'productCosts/products');
+    } finally {
+      setMigratingCosts(false);
+    }
+  };
+
+  const scopedProfitLogs = useMemo(() => {
+    if (!isBootstrappedOwner) return [];
+    if (dateRange === 'today') {
+      return saleProfitLogs.filter((log) => log.occurredAt === todayStr);
+    }
+    if (dateRange === 'month') {
+      return saleProfitLogs.filter((log) => log.occurredAt.startsWith(currentMonthPrefix));
+    }
+    return saleProfitLogs;
+  }, [isBootstrappedOwner, saleProfitLogs, dateRange, todayStr, currentMonthPrefix]);
+
+  const ownerProfitStats = useMemo(() => {
+    let grossSales = 0;
+    let cogs = 0;
+    let unsettledLogs = 0;
+
+    for (const log of scopedProfitLogs) {
+      grossSales += clampPositiveNumber(log.totalSellAmount);
+      if (!log.hasCostSnapshot) unsettledLogs += 1;
+      for (const item of log.items || []) {
+        const resolvedUnitCost =
+          item.unitCostSnapshot >= 0
+            ? clampPositiveNumber(item.unitCostSnapshot)
+            : clampPositiveNumber(productCostsMap[item.productId] ?? 0);
+        cogs += resolvedUnitCost * Math.max(0, item.qty);
+      }
+    }
+
+    const grossProfit = grossSales - cogs;
+    const netProfitAfterCogs = grossProfit - metrics.totalExpenses;
+    const totalUnsettledAll = saleProfitLogs.filter((l) => !l.hasCostSnapshot).length;
+
+    return {
+      grossSales,
+      cogs,
+      grossProfit,
+      netProfitAfterCogs,
+      unsettledLogs,
+      totalUnsettledAll,
+    };
+  }, [scopedProfitLogs, saleProfitLogs, productCostsMap, metrics.totalExpenses]);
+
+  const handleSettleStaffProfitLogs = async () => {
+    if (!isBootstrappedOwner) return;
+    const unsettled = saleProfitLogs.filter((log) => !log.hasCostSnapshot);
+    if (unsettled.length === 0) return;
+    setSettlingLogs(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < unsettled.length; i += chunkSize) {
+        const chunk = unsettled.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const log of chunk) {
+          let totalCost = 0;
+          const nextItems = (log.items || []).map((item) => {
+            const unitCost =
+              item.unitCostSnapshot >= 0
+                ? clampPositiveNumber(item.unitCostSnapshot)
+                : clampPositiveNumber(productCostsMap[item.productId] ?? 0);
+            totalCost += unitCost * Math.max(0, item.qty);
+            return {
+              productId: item.productId,
+              sku: item.sku,
+              name: item.name,
+              qty: item.qty,
+              unitSellPrice: item.unitSellPrice,
+              unitCostSnapshot: unitCost,
+            };
+          });
+          batch.update(doc(db, 'saleProfitLogs', log.id), {
+            items: nextItems,
+            hasCostSnapshot: true,
+            totalCostAmount: clampPositiveNumber(totalCost),
+          });
+        }
+        await batch.commit();
+      }
+      void loadOwnerData();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'saleProfitLogs');
+    } finally {
+      setSettlingLogs(false);
+    }
+  };
+
+  const handleExportProfitCsv = () => {
+    if (!isBootstrappedOwner || scopedProfitLogs.length === 0) return;
+    const header = [
+      'Date',
+      'RecordedBy',
+      'Items',
+      'SoldAmount',
+      'CostAmount',
+      'Profit',
+      'CostStatus',
+    ];
+    const escapeCell = (val: string | number) => {
+      const s = String(val ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const rows = scopedProfitLogs.map((log) => {
+      const computedCost = (log.items || []).reduce((sum, item) => {
+        const c =
+          item.unitCostSnapshot >= 0
+            ? clampPositiveNumber(item.unitCostSnapshot)
+            : clampPositiveNumber(productCostsMap[item.productId] ?? 0);
+        return sum + c * Math.max(0, item.qty);
+      }, 0);
+      const profit = log.totalSellAmount - computedCost;
+      const summary = (log.items || []).map((it) => `${it.name} x${it.qty}`).join('; ');
+      return [
+        log.occurredAt,
+        log.recordedByRole,
+        summary,
+        log.totalSellAmount,
+        computedCost,
+        profit,
+        log.hasCostSnapshot ? 'settled' : 'estimated',
+      ];
+    });
+    const csv = [header, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `asfitelecom-owner-profit-${dateRange}-${todayStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportCsv = () => {
     const header = ['Date', 'Type', 'Category', 'Title', 'Customer', 'Phone', 'PaymentMethod', 'Amount'];
     const escapeCell = (val: string | number) => {
@@ -495,12 +760,39 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       : []),
   ];
 
+  const primaryMobileTabs: { id: OwnerTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'sales', label: lang === 'bn' ? 'POS' : 'POS', icon: <ShoppingCart className="w-5 h-5" /> },
+    {
+      id: 'overview',
+      label: lang === 'bn' ? 'ওভারভিউ' : 'Overview',
+      icon: <LayoutDashboard className="w-5 h-5" />,
+    },
+    {
+      id: 'restock',
+      label: lang === 'bn' ? 'রিস্টক' : 'Restock',
+      icon: <Barcode className="w-5 h-5" />,
+    },
+    { id: 'dues', label: lang === 'bn' ? 'বাকি' : 'Dues', icon: <Users className="w-5 h-5" /> },
+  ];
+
+  const moreTabIds = new Set<OwnerTab>([
+    'expenses',
+    'flexiload',
+    'closing',
+    'catalog',
+    'offers',
+    'staff',
+  ]);
+  const moreNavItems = navItems.filter((item) => moreTabIds.has(item.id));
+  const isMoreActive = moreTabIds.has(activeTab);
+
   const activeHoverDay = sevenDaySeries.days.find((d) => d.date === hoveredDay) || sevenDaySeries.days[6];
+  const maskVal = (val: string) => (hideProfit ? '••••' : val);
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F8FAFC] flex flex-col lg:flex-row">
-      {/* Sidebar (240px on desktop) */}
-      <aside className="lg:w-60 bg-[#0B1F3A] text-white shrink-0 flex flex-col justify-between border-r border-[#132B4D]">
+    <div className="min-h-[calc(100vh-3.25rem)] lg:min-h-[calc(100vh-4rem)] bg-[#F8FAFC] flex flex-col lg:flex-row">
+      {/* Desktop Left Sidebar (240px on lg+) */}
+      <aside className="hidden lg:flex lg:w-60 bg-[#0B1F3A] text-white shrink-0 flex-col justify-between border-r border-[#132B4D]">
         <div className="p-4 space-y-6">
           <div className="px-2 pt-1">
             <p className="text-xs text-[#EAB308] font-medium">
@@ -509,7 +801,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <h1 className="text-base font-bold text-white mt-0.5">{copy.ownerTitle}</h1>
           </div>
 
-          <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
+          <nav className="flex flex-col gap-1">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -528,7 +820,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </nav>
         </div>
 
-        <div className="p-4 border-t border-white/10 space-y-3 hidden lg:block">
+        <div className="p-4 border-t border-white/10 space-y-3">
           <div className="flex items-center gap-1 p-1 bg-[#132B4D] rounded-lg">
             <button
               type="button"
@@ -562,13 +854,13 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full space-y-6">
+      <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-6xl w-full space-y-5 lg:space-y-6">
         {activeTab === 'overview' && (
-          <div className="animate-enter space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 className="text-xl font-bold text-[#0B1F3A]">{copy.tabOverview}</h2>
+          <div className="animate-enter space-y-5 lg:space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0B1F3A]">{copy.tabOverview}</h2>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
                   {([
                     { id: 'today', label: copy.todayOnly },
@@ -579,7 +871,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       key={r.id}
                       type="button"
                       onClick={() => setDateRange(r.id)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         dateRange === r.id
                           ? 'bg-[#0B1F3A] text-white'
                           : 'text-slate-600 hover:text-slate-900'
@@ -594,16 +886,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   type="button"
                   onClick={handleExportCsv}
                   disabled={scopedTransactions.length === 0}
-                  className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                  className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'CSV ডাউনলোড' : 'Export CSV'}</span>
+                  <span>{lang === 'bn' ? 'CSV' : 'Export CSV'}</span>
                 </button>
               </div>
             </div>
 
             {hasEmptyCatalog && (
-              <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <p className="text-sm font-bold text-[#0B1F3A]">{copy.seedStarterCatalog}</p>
                   <p className="text-xs text-slate-600 max-w-2xl">{copy.seedStarterDesc}</p>
@@ -620,8 +912,229 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
             )}
 
+            {/* Owner-Only One-Time Legacy Cost Migration Banner */}
+            {isBootstrappedOwner && legacyCostProducts.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 text-[#0B1F3A] shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-[#0B1F3A]">
+                      {lang === 'bn'
+                        ? `${legacyCostProducts.length}টি পণ্যের পুরোনো ক্রয়মূল্য প্রাইভেট ভল্টে সরানো বাকি`
+                        : `${legacyCostProducts.length} product(s) still store wholesale cost on the public catalog`}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {lang === 'bn'
+                        ? 'এক ক্লিকে সেগুলো কেবল মালিকের জন্য গোপন productCosts তালিকায় সরিয়ে নিন এবং পাবলিক তালিকায় ০ সেট করুন।'
+                        : 'Move them into your private owner-only vault and clear public costPrice to 0.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={migratingCosts}
+                  onClick={() => void handleMigrateLegacyCosts()}
+                  className="btn-tactile inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#0B1F3A] text-white text-xs font-bold rounded-lg hover:bg-[#132B4D] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#EAB308]" />
+                  <span>
+                    {migratingCosts
+                      ? lang === 'bn'
+                        ? 'সরানো হচ্ছে...'
+                        : 'Moving...'
+                      : lang === 'bn'
+                      ? 'প্রাইভেট ভল্টে সরান'
+                      : 'Move to Private Vault'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Secret Owner-Only True Cost & Profit Panel */}
+            {isBootstrappedOwner && (
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#0B1F3A]" />
+                    <h3 className="text-sm font-bold text-[#0B1F3A]">
+                      {lang === 'bn'
+                        ? 'মালিকের গোপন লাভ-ক্ষতি (Owner Only)'
+                        : 'Owner Private Profit'}
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ownerProfitStats.totalUnsettledAll > 0 && (
+                      <button
+                        type="button"
+                        disabled={settlingLogs}
+                        onClick={() => void handleSettleStaffProfitLogs()}
+                        className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-300 text-xs font-semibold text-[#0B1F3A] rounded-lg hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>
+                          {settlingLogs
+                            ? '...'
+                            : lang === 'bn'
+                            ? `${ownerProfitStats.totalUnsettledAll}টি স্টাফ বিল আপডেট`
+                            : `Settle ${ownerProfitStats.totalUnsettledAll} Staff Log(s)`}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleExportProfitCsv}
+                      disabled={scopedProfitLogs.length === 0}
+                      className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'লাভ CSV' : 'Profit CSV'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleHideProfit}
+                      className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B1F3A] text-white text-xs font-semibold rounded-lg hover:bg-[#132B4D] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {hideProfit ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5 text-[#EAB308]" />
+                          <span>{lang === 'bn' ? 'দেখুন' : 'Show'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5 text-[#EAB308]" />
+                          <span>{lang === 'bn' ? 'লুকান' : 'Hide'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {lang === 'bn' ? 'মোট বিক্রয় (POS)' : 'Gross Sales'}
+                    </p>
+                    <p className="text-lg font-bold font-mono-num text-[#0B1F3A]">
+                      {maskVal(formatBDT(ownerProfitStats.grossSales))}
+                    </p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {lang === 'bn' ? 'পণ্যের ক্রয়মূল্য' : 'COGS'}
+                    </p>
+                    <p className="text-lg font-bold font-mono-num text-slate-700">
+                      {maskVal(formatBDT(ownerProfitStats.cogs))}
+                    </p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {lang === 'bn' ? 'মোট লাভ (Gross)' : 'Gross Profit'}
+                    </p>
+                    <p
+                      className={`text-lg font-bold font-mono-num ${
+                        hideProfit || ownerProfitStats.grossProfit >= 0
+                          ? 'text-emerald-700'
+                          : 'text-red-600'
+                      }`}
+                    >
+                      {maskVal(formatBDT(ownerProfitStats.grossProfit))}
+                    </p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {lang === 'bn' ? 'দোকান খরচ' : 'Expenses'}
+                    </p>
+                    <p className="text-lg font-bold font-mono-num text-red-600">
+                      {maskVal(formatBDT(metrics.totalExpenses))}
+                    </p>
+                  </div>
+                  <div className="space-y-0.5 col-span-2 sm:col-span-1">
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {lang === 'bn' ? 'আসল নিট লাভ' : 'True Net Profit'}
+                    </p>
+                    <p
+                      className={`text-lg font-bold font-mono-num ${
+                        hideProfit || ownerProfitStats.netProfitAfterCogs >= 0
+                          ? 'text-[#0B1F3A]'
+                          : 'text-red-600'
+                      }`}
+                    >
+                      {maskVal(formatBDT(ownerProfitStats.netProfitAfterCogs))}
+                    </p>
+                  </div>
+                </div>
+
+                {scopedProfitLogs.length > 0 && (
+                  <div className="border-t border-slate-100 overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 text-[11px] font-semibold text-slate-600 border-b border-slate-200">
+                          <th className="py-2.5 px-4">{copy.date}</th>
+                          <th className="py-2.5 px-4">{lang === 'bn' ? 'পণ্য' : 'Items'}</th>
+                          <th className="py-2.5 px-4 text-right">{lang === 'bn' ? 'বিক্রয়' : 'Sold'}</th>
+                          <th className="py-2.5 px-4 text-right">{lang === 'bn' ? 'ক্রয়' : 'Cost'}</th>
+                          <th className="py-2.5 px-4 text-right">{lang === 'bn' ? 'লাভ' : 'Profit'}</th>
+                          <th className="py-2.5 px-4">{lang === 'bn' ? 'বিক্রেতা' : 'By'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {scopedProfitLogs.slice(0, 10).map((log) => {
+                          const costSum = (log.items || []).reduce((sum, item) => {
+                            const c =
+                              item.unitCostSnapshot >= 0
+                                ? clampPositiveNumber(item.unitCostSnapshot)
+                                : clampPositiveNumber(productCostsMap[item.productId] ?? 0);
+                            return sum + c * Math.max(0, item.qty);
+                          }, 0);
+                          const profit = log.totalSellAmount - costSum;
+                          const summary = (log.items || [])
+                            .map((it) => `${it.name} ×${it.qty}`)
+                            .join(', ');
+                          return (
+                            <tr key={log.id} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-4 font-mono-num text-slate-600 whitespace-nowrap">
+                                {log.occurredAt}
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-900 max-w-[220px] truncate">
+                                {summary}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono-num font-semibold text-[#0B1F3A] whitespace-nowrap">
+                                {maskVal(formatBDT(log.totalSellAmount))}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono-num text-slate-500 whitespace-nowrap">
+                                {maskVal(formatBDT(costSum))}
+                              </td>
+                              <td
+                                className={`py-2.5 px-4 text-right font-mono-num font-bold whitespace-nowrap ${
+                                  hideProfit || profit >= 0 ? 'text-emerald-700' : 'text-red-600'
+                                }`}
+                              >
+                                {hideProfit
+                                  ? '••••'
+                                  : `${profit >= 0 ? '+' : ''}${formatBDT(profit)}`}
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
+                                {log.recordedByRole === 'owner'
+                                  ? lang === 'bn'
+                                    ? 'মালিক'
+                                    : 'Owner'
+                                  : lang === 'bn'
+                                  ? 'স্টাফ'
+                                  : 'Staff'}
+                                {!log.hasCostSnapshot && ' *'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 5 KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
               <div className="card-interactive bg-white border border-slate-200 rounded-xl p-4 space-y-1">
                 <p className="text-xs font-medium text-slate-500">{copy.kpiTodaySales}</p>
                 <p className="text-2xl font-bold font-mono-num text-[#0B1F3A]">
@@ -877,6 +1390,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               lang={lang}
               products={products}
               transactions={transactions}
+              isBootstrappedOwner={isBootstrappedOwner}
+              userEmail={user.email || ''}
+              productCostsMap={productCostsMap}
+              hideProfit={hideProfit}
+              onToggleHideProfit={handleToggleHideProfit}
               onChanged={handleRefreshAll}
               onDeleteTransaction={(txId) => void handleDeleteTransaction(txId)}
             />
@@ -927,6 +1445,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               services={services}
               orders={orders}
               repairs={repairs}
+              isBootstrappedOwner={isBootstrappedOwner}
+              userEmail={user.email || ''}
+              productCostsMap={productCostsMap}
               onChanged={handleRefreshAll}
             />
           </div>
@@ -937,6 +1458,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <RestockStickersTab
               lang={lang}
               userEmail={user.email || ''}
+              isBootstrappedOwner={isBootstrappedOwner}
+              productCostsMap={productCostsMap}
               products={products}
               restockBatches={restockBatches}
               onChanged={handleRefreshAll}
@@ -967,6 +1490,115 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
         )}
       </main>
+
+      {/* Mobile Fixed Bottom Tab Bar (64px) */}
+      <nav
+        aria-label="Owner quick navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0B1F3A] border-t border-[#132B4D] grid grid-cols-5 lg:hidden"
+      >
+        {primaryMobileTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id);
+                setMoreSheetOpen(false);
+              }}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                active ? 'text-[#EAB308]' : 'text-slate-300'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMoreSheetOpen((v) => !v)}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+            moreSheetOpen || isMoreActive ? 'text-[#EAB308]' : 'text-slate-300'
+          }`}
+        >
+          <MoreHorizontal className="w-5 h-5" />
+          <span>{lang === 'bn' ? 'আরও' : 'More'}</span>
+        </button>
+      </nav>
+
+      {/* Mobile Slide-Up More Sheet */}
+      {moreSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="absolute inset-0 bg-slate-950/60"
+            onClick={() => setMoreSheetOpen(false)}
+          />
+          <div className="relative bg-white rounded-t-3xl max-h-[80vh] overflow-y-auto pb-8 shadow-2xl">
+            <div className="sticky top-0 bg-white pt-3 pb-2 px-5 border-b border-slate-100 rounded-t-3xl">
+              <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-3" />
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-[#0B1F3A]">
+                  {lang === 'bn' ? 'অন্যান্য মেনু' : 'More Tools'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setMoreSheetOpen(false)}
+                  aria-label="Close menu"
+                  className="p-2 -mr-2 text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 divide-y divide-slate-100">
+              {moreNavItems.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMoreSheetOpen(false);
+                    }}
+                    className={`w-full min-h-[48px] flex items-center gap-3 px-3 rounded-xl text-sm font-semibold cursor-pointer ${
+                      active
+                        ? 'bg-[#0B1F3A] text-white'
+                        : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className={active ? 'text-[#EAB308]' : 'text-slate-500'}>
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+
+              <div className="pt-3 mt-2 space-y-2">
+                <p className="px-3 text-xs text-slate-500 truncate">{user.email}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    void logoutUser();
+                  }}
+                  className="w-full min-h-[48px] flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{copy.signOut}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
