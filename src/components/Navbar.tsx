@@ -21,6 +21,7 @@ import {
 import { logoutUser, signInWithGoogle } from '../firebase';
 import { CATEGORY_LABELS, SHOP_INFO, t } from '../i18n/translations';
 import { resolveProductImage } from '../data/catalogAssets';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   formatBDT,
   getEffectiveProductPrice,
@@ -156,6 +157,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 EN
               </button>
             </div>
+            <PWAInstallButton lang={lang} variant="owner" />
             <button
               type="button"
               onClick={() => onNavigatePage('home')}
@@ -217,6 +219,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 EN
               </button>
             </div>
+
+            <PWAInstallButton lang={lang} variant="utility" />
 
             <button
               type="button"

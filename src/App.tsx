@@ -39,6 +39,8 @@ import { ProductDetailModal } from './components/marketplace/ProductDetailModal'
 import { CompareBar, CompareModal } from './components/marketplace/CompareModal';
 import { CartDrawer } from './components/CartDrawer';
 import { OwnerDashboard } from './components/OwnerDashboard';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   clampString,
   isDealActive,
@@ -673,6 +675,7 @@ export const App: React.FC = () => {
                   >
                     {copy.navOwner}
                   </button>
+                  <PWAInstallButton lang={lang} variant="footer" />
                 </div>
               </div>
             </footer>
@@ -732,6 +735,8 @@ export const App: React.FC = () => {
           onClearCart={() => setCart([])}
           onOrderCreated={() => void loadCustomerData()}
         />
+
+        <OfflineIndicator lang={lang} />
       </div>
     </ErrorBoundary>
   );
