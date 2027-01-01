@@ -46,10 +46,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.active == true;
     }
 
-    function isAdmin() {
+    function isOwnerOrAdmin() {
       return isBootstrappedOwner()
-        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
-        || isStaffInvited();
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isAdmin() {
+      return isOwnerOrAdmin() || isStaffInvited();
     }
 
     // --- Validation Blueprints ---
@@ -822,6 +825,82 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'hasCostSnapshot', 'totalCostAmount']);
       allow delete: if isBootstrappedOwner() && isValidId(logId);
+    }
+
+    function isValidAgentLog(data) {
+      return data.keys().hasAll([
+          'timestamp', 'status', 'mode', 'provider', 'model',
+          'fileChanged', 'summary', 'reasoning', 'instructionId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'timestamp', 'status', 'mode', 'provider', 'model',
+          'fileChanged', 'summary', 'reasoning', 'instructionId', 'createdAt'
+        ])
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 40
+        && data.status in ['success', 'skipped', 'error', 'info']
+        && data.mode in ['instruction', 'audit', 'manual', 'setup', 'chat']
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 60
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 120
+        && data.fileChanged is string && data.fileChanged.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400
+        && data.reasoning is string && data.reasoning.size() <= 800
+        && data.instructionId is string && data.instructionId.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAgentInstruction(data) {
+      return data.keys().hasAll([
+          'title', 'instruction', 'targetFile', 'priority', 'status',
+          'source', 'createdByEmail', 'completedAt', 'summary', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'instruction', 'targetFile', 'priority', 'status',
+          'source', 'createdByEmail', 'completedAt', 'summary', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.instruction is string && data.instruction.size() >= 1 && data.instruction.size() <= 1200
+        && data.targetFile is string && data.targetFile.size() <= 200
+        && data.priority in ['high', 'medium', 'low']
+        && data.status in ['pending', 'completed']
+        && data.source in ['console', 'chat', 'seed']
+        && data.createdByEmail is string && data.createdByEmail.size() >= 3 && data.createdByEmail.size() <= 160
+        && data.completedAt is string && data.completedAt.size() <= 40
+        && data.summary is string && data.summary.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner/Admin-Only Autonomous AI Agent Activity Logs
+    match /agent_logs/{logId} {
+      allow get: if isOwnerOrAdmin() && isValidId(logId);
+      allow list: if isOwnerOrAdmin();
+      allow create: if isOwnerOrAdmin()
+        && isValidId(logId)
+        && isValidAgentLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwnerOrAdmin() && isValidId(logId);
+    }
+
+    // Owner/Admin-Only Autonomous AI Agent Instruction Queue
+    match /agent_instructions/{instructionId} {
+      allow get: if isOwnerOrAdmin() && isValidId(instructionId);
+      allow list: if isOwnerOrAdmin();
+      allow create: if isOwnerOrAdmin()
+        && isValidId(instructionId)
+        && isValidAgentInstruction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerOrAdmin()
+        && isValidId(instructionId)
+        && isValidAgentInstruction(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'instruction', 'targetFile', 'priority',
+          'status', 'completedAt', 'summary', 'updatedAt'
+        ]);
+      allow delete: if isOwnerOrAdmin() && isValidId(instructionId);
     }
   }
 }

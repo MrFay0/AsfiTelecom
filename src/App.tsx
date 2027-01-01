@@ -39,6 +39,7 @@ import { ProductDetailModal } from './components/marketplace/ProductDetailModal'
 import { CompareBar, CompareModal } from './components/marketplace/CompareModal';
 import { CartDrawer } from './components/CartDrawer';
 import { OwnerDashboard } from './components/OwnerDashboard';
+import { AgentConsole } from './components/AgentConsole';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
@@ -67,7 +68,11 @@ const WISHLIST_STORAGE_KEY = 'asfitelecom_wishlist_v1';
 const VALID_PAGES: MarketplacePage[] = ['home', 'shop', 'offers', 'repairs', 'profile'];
 
 function parseHashRoute(): { view: AppView; page: MarketplacePage } {
-  const hash = (window.location.hash || '').replace(/^#/, '').toLowerCase();
+  const path = (window.location.pathname || '').replace(/\/+$/, '').toLowerCase();
+  const hash = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
+  if (hash === 'agent-console' || path.endsWith('/agent-console')) {
+    return { view: 'agent-console', page: 'home' };
+  }
   if (hash === 'owner') return { view: 'owner', page: 'home' };
   if (VALID_PAGES.includes(hash as MarketplacePage)) {
     return { view: 'storefront', page: hash as MarketplacePage };
@@ -160,6 +165,9 @@ export const App: React.FC = () => {
   const navigatePage = useCallback((nextPage: MarketplacePage) => {
     setView('storefront');
     setPage(nextPage);
+    if (window.location.pathname.toLowerCase().endsWith('/agent-console')) {
+      window.history.replaceState(null, '', import.meta.env.BASE_URL || '/');
+    }
     if (window.location.hash !== `#${nextPage}`) {
       window.location.hash = `#${nextPage}`;
     }
@@ -460,6 +468,21 @@ export const App: React.FC = () => {
 
   const cartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
   const copy = t(lang);
+
+  if (view === 'agent-console') {
+    return (
+      <ErrorBoundary>
+        <AgentConsole
+          lang={lang}
+          onToggleLang={handleToggleLang}
+          authReady={authReady}
+          user={user}
+          onBackToShop={() => navigatePage('home')}
+        />
+        <OfflineIndicator lang={lang} />
+      </ErrorBoundary>
+    );
+  }
 
   return (
     <ErrorBoundary>

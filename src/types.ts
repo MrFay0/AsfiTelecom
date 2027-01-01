@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type Language = 'bn' | 'en';
-export type AppView = 'storefront' | 'owner';
+export type AppView = 'storefront' | 'owner' | 'agent-console';
 export type MarketplacePage = 'home' | 'shop' | 'offers' | 'repairs' | 'profile';
 export type OwnerTab =
   | 'overview'
@@ -364,6 +364,49 @@ export interface OfflineSaleRecord {
   recordedByRole?: 'owner' | 'staff';
   recordedByEmail?: string;
   synced: boolean;
+}
+
+export type AgentProviderId = 'gemini' | 'groq' | 'openrouter' | 'mistral';
+export type AgentPriority = 'high' | 'medium' | 'low';
+export type AgentLogStatus = 'success' | 'skipped' | 'error' | 'info';
+export type AgentLogMode = 'instruction' | 'audit' | 'manual' | 'setup' | 'chat';
+
+export interface AgentLog {
+  id: string;
+  timestamp: string;
+  status: AgentLogStatus;
+  mode: AgentLogMode;
+  provider: string;
+  model: string;
+  fileChanged: string;
+  summary: string;
+  reasoning: string;
+  instructionId?: string;
+  attempts?: string[];
+  source?: 'firestore' | 'static';
+  createdAt?: Timestamp | Date;
+}
+
+export interface AgentInstruction {
+  id: string;
+  title: string;
+  instruction: string;
+  targetFile: string;
+  priority: AgentPriority;
+  status: 'pending' | 'completed';
+  source: 'console' | 'chat' | 'seed';
+  createdByEmail: string;
+  completedAt: string;
+  summary: string;
+  createdAt?: Timestamp | Date;
+  updatedAt?: Timestamp | Date;
+}
+
+export interface AgentApiKeys {
+  gemini: string;
+  groq: string;
+  openrouter: string;
+  mistral: string;
 }
 
 // --- Validation & Formatting Utilities (Synced with firebase-blueprint.json & firestore.rules) ---

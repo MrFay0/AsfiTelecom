@@ -1,0 +1,96 @@
+name: Autonomous AI Upgrade Agent
+
+on:
+  schedule:
+    # Runs daily at 06:00 UTC (12:00 PM Bangladesh Time)
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run mode (auto = instructions first, then self-audit)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - audit
+      target_file:
+        description: 'Optional specific safe file to audit (e.g. index.html or src/components/marketplace/HomePage.tsx)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ai-upgrade-agent
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && pip install -r scripts/requirements.txt
+
+      - name: Install Node dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Run autonomous AI upgrade agent
+        id: agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          AGENT_MODE: ${{ github.event.inputs.mode || 'auto' }}
+          AGENT_TARGET_FILE: ${{ github.event.inputs.target_file || '' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/ai_agent.py
+
+      - name: Verify TypeScript compilation
+        run: npx tsc --noEmit
+
+      - name: Verify Vite production build
+        run: npm run build
+
+      - name: Check for file changes
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create Pull Request on ai-upgrade branch
+        if: steps.changes.outputs.has_changes == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: ai-upgrade
+          delete-branch: false
+          commit-message: 'chore(ai-agent): autonomous daily upgrade'
+          title: '🤖 Autonomous AI Upgrade — AsfiTelecom'
+          body-path: agent/last-pr.md
+          labels: |
+            ai-agent
+            automated-pr

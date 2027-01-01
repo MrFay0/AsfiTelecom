@@ -1,0 +1,22 @@
+[
+  {
+    "id": "inst-seed-seo",
+    "title": "Add LocalBusiness JSON-LD schema for Siddhirganj shop",
+    "instruction": "Enhance index.html with valid Schema.org LocalBusiness JSON-LD structured data for Asfi Telecom in Siddhirganj, Narayanganj (name, phone, address, opening hours) without touching existing meta tags or icon links.",
+    "targetFile": "index.html",
+    "priority": "medium",
+    "status": "pending",
+    "source": "seed",
+    "createdAt": "2026-12-31T00:00:00Z"
+  },
+  {
+    "id": "inst-seed-a11y",
+    "title": "Audit mobile product card accessibility & tap targets",
+    "instruction": "Review src/components/marketplace/ProductCard.tsx to ensure all icon-only buttons have descriptive aria-label attributes, sufficient color contrast, and comfortable 40px+ tap targets on small mobile screens.",
+    "targetFile": "src/components/marketplace/ProductCard.tsx",
+    "priority": "low",
+    "status": "pending",
+    "source": "seed",
+    "createdAt": "2026-12-31T00:01:00Z"
+  }
+]

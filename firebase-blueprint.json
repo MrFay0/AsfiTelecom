@@ -327,6 +327,43 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["transactionId", "occurredAt", "items", "totalSellAmount", "recordedByRole", "recordedByEmail", "hasCostSnapshot", "totalCostAmount", "createdAt"]
+    },
+    "AgentLog": {
+      "title": "AgentLog",
+      "description": "Owner/admin-only autonomous AI upgrade agent activity log entry",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["success", "skipped", "error", "info"] },
+        "mode": { "type": "string", "enum": ["instruction", "audit", "manual", "setup", "chat"] },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileChanged": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "reasoning": { "type": "string", "maxLength": 800 },
+        "instructionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["timestamp", "status", "mode", "provider", "model", "fileChanged", "summary", "reasoning", "instructionId", "createdAt"]
+    },
+    "AgentInstruction": {
+      "title": "AgentInstruction",
+      "description": "Owner/admin-only queued improvement task for the autonomous AI agent",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "instruction": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "targetFile": { "type": "string", "maxLength": 200 },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "source": { "type": "string", "enum": ["console", "chat", "seed"] },
+        "createdByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "completedAt": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "instruction", "targetFile", "priority", "status", "source", "createdByEmail", "completedAt", "summary", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -401,6 +438,14 @@
     "/saleProfitLogs/{logId}": {
       "schema": { "$ref": "#/entities/SaleProfitLog" },
       "description": "Staff create-only / owner read-write itemized sale profit log"
+    },
+    "/agent_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AgentLog" },
+      "description": "Owner/admin-only autonomous AI agent activity and upgrade history"
+    },
+    "/agent_instructions/{instructionId}": {
+      "schema": { "$ref": "#/entities/AgentInstruction" },
+      "description": "Owner/admin-only queued future instructions for the AI upgrade agent"
     }
   }
 }
