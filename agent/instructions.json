@@ -5,9 +5,14 @@
     "instruction": "Enhance index.html with valid Schema.org LocalBusiness JSON-LD structured data for Asfi Telecom in Siddhirganj, Narayanganj (name, phone, address, opening hours) without touching existing meta tags or icon links.",
     "targetFile": "index.html",
     "priority": "medium",
-    "status": "pending",
+    "status": "completed",
     "source": "seed",
-    "createdAt": "2026-12-31T00:00:00Z"
+    "createdAt": "2026-12-31T00:00:00Z",
+    "completedAt": "2027-01-01T13:41:08Z",
+    "summary": "Added LocalBusiness JSON-LD schema to index.html for Asfi Telecom",
+    "fileChanged": "index.html",
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite"
   },
   {
     "id": "inst-seed-a11y",
