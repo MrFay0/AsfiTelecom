@@ -97,7 +97,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           type="button"
           onClick={() => onToggleWishlist(product.id)}
           aria-label={isWishlisted ? copy.wishlistRemove : copy.wishlistAdd}
-          className={`btn-tactile absolute top-2.5 right-2.5 p-2 rounded-lg shadow-xs backdrop-blur-xs cursor-pointer transition-colors ${
+          className={`btn-tactile absolute top-2.5 right-2.5 w-10 h-10 flex items-center justify-center rounded-lg shadow-xs backdrop-blur-xs cursor-pointer transition-colors {
             isWishlisted
               ? 'bg-rose-600 text-white'
               : 'bg-white/90 text-slate-600 hover:text-rose-600'
@@ -177,7 +177,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               type="button"
               disabled={isOut}
               onClick={() => onAddToCart(product)}
-              className={`btn-tactile flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg whitespace-nowrap cursor-pointer ${
+              className={`btn-tactile flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold rounded-lg whitespace-nowrap cursor-pointer min-h-[40px] ${
                 isOut
                   ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   : isAdded
@@ -192,8 +192,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <button
               type="button"
               onClick={() => onToggleCompare(product.id)}
+              aria-label={isCompared ? copy.compareAdded : copy.compareAdd}
               title={isCompared ? copy.compareAdded : copy.compareAdd}
-              className={`btn-tactile p-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+              className={`btn-tactile w-10 h-10 flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer transition-colors shrink-0 ${
                 isCompared
                   ? 'bg-[#EAB308] text-[#0B1F3A] border-[#EAB308]'
                   : 'bg-white text-slate-600 border-slate-200 hover:border-[#0B1F3A] hover:text-[#0B1F3A]'
